@@ -1,12 +1,20 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod sites;
+
+use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::menu::MenuBuilder;
+use sites::{Site, Sites, site_for};
+use tauri::menu::{Menu, MenuBuilder};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2_4, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Settings4,
+};
+use webview2_com::{ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler};
 use windows::Win32::Foundation::{LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
@@ -14,6 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetWindowRect, MSLLHOOKSTRUCT, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, SetWindowsHookExW,
     WH_MOUSE_LL, WM_MOUSEWHEEL,
 };
+use windows::core::{BOOL, HSTRING, Interface};
 
 const TITLE: &str = "오버레이 플레이어";
 const SITES: [(&str, &str); 3] = [
@@ -21,12 +30,125 @@ const SITES: [(&str, &str); 3] = [
     ("https://www.youtube.com/", "유튜브"),
     ("https://www.coupangplay.com/", "쿠팡플레이"),
 ];
+/// Bundled pages.
+const HOME: &str = "http://tauri.localhost/";
+const SETTINGS: &str = "http://tauri.localhost/settings.html";
+/// Address of the page's logo; the touch icon is the large one.
+const ICON: &str = r#"(document.querySelector('link[rel~="apple-touch-icon"]') ?? document.querySelector('link[rel~="icon"]'))?.href ?? ''"#;
 
 const MIN_WIDTH: i32 = 200;
 const NUDGE: i32 = 10;
 
 static PINNED: AtomicBool = AtomicBool::new(false);
 static APP: OnceLock<AppHandle> = OnceLock::new();
+
+thread_local! {
+    /// Every live iframe; only touched on the main thread, where WebView2 lives.
+    static FRAMES: RefCell<Vec<ICoreWebView2Frame>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Remembers an iframe and, where the WebView2 runtime supports it, the iframes inside it.
+fn track_frame(frame: ICoreWebView2Frame) -> windows::core::Result<()> {
+    if let Ok(parent) = frame.cast::<ICoreWebView2Frame7>() {
+        let handler = FrameChildFrameCreatedEventHandler::create(Box::new(|_, args| match args {
+            Some(args) => track_frame(unsafe { args.Frame()? }),
+            None => Ok(()),
+        }));
+        unsafe { parent.add_FrameCreated(&handler, &mut 0)? };
+    }
+    FRAMES.with_borrow_mut(|frames| {
+        frames.retain(is_live);
+        frames.push(frame);
+    });
+    Ok(())
+}
+
+fn is_live(frame: &ICoreWebView2Frame) -> bool {
+    let mut gone = BOOL(0);
+    unsafe { frame.IsDestroyed(&mut gone) }.is_ok() && !gone.as_bool()
+}
+
+fn track_frames(w: &WebviewWindow) -> tauri::Result<()> {
+    w.with_webview(|webview| {
+        let handler = FrameCreatedEventHandler::create(Box::new(|_, args| match args {
+            Some(args) => track_frame(unsafe { args.Frame()? }),
+            None => Ok(()),
+        }));
+        let hooked = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_4>())
+                .and_then(|core| core.add_FrameCreated(&handler, &mut 0))
+        };
+        if let Err(e) = hooked {
+            eprintln!("iframe players will not get next/skip: {e}");
+        }
+    })
+}
+
+/// Offers to save passwords like Edge does; WebView2 leaves this off by default.
+fn save_passwords(w: &WebviewWindow) -> tauri::Result<()> {
+    w.with_webview(|webview| {
+        let enabled = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.Settings())
+                .and_then(|settings| settings.cast::<ICoreWebView2Settings4>())
+                .and_then(|settings| settings.SetIsPasswordAutosaveEnabled(true))
+        };
+        if let Err(e) = enabled {
+            eprintln!("passwords will not be saved: {e}");
+        }
+    })
+}
+
+/// Presses the player's button in the page and in every iframe, by the user's text if this site has one.
+fn press(w: &WebviewWindow, button: &str, text: fn(&Site) -> &String) -> tauri::Result<()> {
+    let sites = w.state::<Sites>().list();
+    let text = site_for(&sites, &w.url()?).map(text).cloned().unwrap_or_default();
+    let js = format!("window.__overlay?.{button}({})", serde_json::to_string(&text)?);
+    w.eval(&js)?;
+    // Sent natively: with postMessage any page could forge the command.
+    w.with_webview(move |_| {
+        let js = HSTRING::from(js);
+        FRAMES.with_borrow(|frames| {
+            for frame in frames.iter().filter(|f| is_live(f)) {
+                let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = frame.cast::<ICoreWebView2Frame2>().and_then(|f| unsafe { f.ExecuteScript(&js, &done) });
+            }
+        });
+    })
+}
+
+fn site_menu(app: &AppHandle, added: &[Site]) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = SITES.iter().fold(MenuBuilder::new(app).text(HOME, "홈"), |m, (url, name)| m.text(*url, *name));
+    // A single & would underline the next letter instead of showing.
+    let menu = added.iter().fold(menu, |m, s| m.text(&s.url, s.name.replace('&', "&&")));
+    menu.text(SETTINGS, "설정").build()
+}
+
+fn show_in_menu(w: &WebviewWindow, sites: Vec<Site>) -> Result<Vec<Site>, String> {
+    site_menu(w.app_handle(), &sites).and_then(|menu| w.set_menu(menu)).map_err(|e| e.to_string())?;
+    Ok(sites)
+}
+
+// Tauri lets only the bundled pages call these; the sites themselves are refused.
+#[tauri::command]
+fn sites(sites: State<Sites>) -> Vec<Site> {
+    sites.list()
+}
+
+#[tauri::command]
+fn add_site(window: WebviewWindow, sites: State<Sites>, site: Site) -> Result<Vec<Site>, String> {
+    show_in_menu(&window, sites.add(site)?)
+}
+
+#[tauri::command]
+fn remove_site(window: WebviewWindow, sites: State<Sites>, url: String) -> Result<Vec<Site>, String> {
+    show_in_menu(&window, sites.remove(&url)?)
+}
 
 /// Pinned = borderless, video only, mouse goes to the game underneath.
 fn toggle_pin(w: &WebviewWindow) -> tauri::Result<()> {
@@ -137,8 +259,11 @@ fn register(app: &AppHandle, keys: &str, action: fn(&WebviewWindow) -> tauri::Re
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .invoke_handler(tauri::generate_handler![sites, add_site, remove_site])
         .setup(|app| {
-            let menu = SITES.iter().fold(MenuBuilder::new(app), |m, (url, name)| m.text(*url, *name)).build()?;
+            let sites = Sites::load(app.path().app_config_dir()?.join("sites.json"))?;
+            let menu = site_menu(app.handle(), &sites.list())?;
+            app.manage(sites);
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(TITLE)
                 .inner_size(960.0, 540.0)
@@ -146,24 +271,37 @@ fn main() {
                 .menu(menu)
                 .on_menu_event(|w, event| {
                     if let (Some(w), Ok(url)) = (w.get_webview_window("main"), event.id().as_ref().parse()) {
+                        let _ = w.eval("__overlay.loading()");
                         let _ = w.navigate(url);
                     }
                 })
-                .initialization_script(include_str!("overlay.js"))
+                .initialization_script_for_all_frames(include_str!("overlay.js"))
                 .on_page_load(|w, payload| {
-                    if payload.event() == PageLoadEvent::Finished && PINNED.load(Ordering::Relaxed) {
+                    if payload.event() != PageLoadEvent::Finished {
+                        return;
+                    }
+                    if PINNED.load(Ordering::Relaxed) {
                         let _ = w.eval("__overlay.pin(true)");
                     }
+                    let (app, page) = (w.app_handle().clone(), payload.url().clone());
+                    let _ = w.eval_with_callback(ICON, move |icon| {
+                        let icon: String = serde_json::from_str(&icon).unwrap_or_default();
+                        if let Err(e) = app.state::<Sites>().learn_icon(&page, &icon) {
+                            eprintln!("icon not saved: {e}");
+                        }
+                    });
                 })
                 .build()?;
+            track_frames(&window)?;
+            save_passwords(&window)?;
 
             let app = app.handle();
             let _ = APP.set(app.clone());
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0)? };
             let taken: Vec<_> = [
                 ("Ctrl+Alt+L", register(app, "Ctrl+Alt+L", toggle_pin)),
-                ("Ctrl+Alt+N", register(app, "Ctrl+Alt+N", |w| w.eval("__overlay.next()"))),
-                ("Ctrl+Alt+S", register(app, "Ctrl+Alt+S", |w| w.eval("__overlay.skip()"))),
+                ("Ctrl+Alt+N", register(app, "Ctrl+Alt+N", |w| press(w, "next", |s| &s.next))),
+                ("Ctrl+Alt+S", register(app, "Ctrl+Alt+S", |w| press(w, "skip", |s| &s.skip))),
                 ("Ctrl+Alt+Left", register(app, "Ctrl+Alt+Left", |w| snap(w, Edge::Left))),
                 ("Ctrl+Alt+Right", register(app, "Ctrl+Alt+Right", |w| snap(w, Edge::Right))),
                 ("Ctrl+Alt+Up", register(app, "Ctrl+Alt+Up", |w| snap(w, Edge::Top))),

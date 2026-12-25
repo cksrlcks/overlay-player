@@ -4,5 +4,5 @@
   "version": "0.1.0",
   "identifier": "com.chanki.overlayplayer",
   "build": { "frontendDist": "ui" },
-  "app": { "windows": [], "security": { "csp": "default-src 'self'; style-src 'unsafe-inline'" } }
+  "app": { "windows": [], "security": { "csp": "default-src 'self'; img-src 'self' https: http:; connect-src ipc: http://ipc.localhost" } }
 }

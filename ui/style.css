@@ -1,0 +1,51 @@
+:root { color-scheme: dark; --bg: #0f1014; --card: #1c1d22; --hover: #2a2b32; --line: #2e3038; --text: #f5f5f7; --sub: #a2a5b0; }
+* { box-sizing: border-box; }
+body { display: flex; flex-direction: column; min-height: 100vh; margin: 0; padding: 24px 32px 32px; background: var(--bg); color: var(--text); font: 15px/1.5 "Malgun Gothic", sans-serif; }
+a { color: inherit; text-decoration: none; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+ul { margin: 0; padding: 0; list-style: none; }
+kbd { padding: 1px 6px; border-radius: 5px; background: var(--card); color: var(--text); font: inherit; }
+
+header { display: flex; align-items: center; gap: 12px; min-height: 40px; margin-bottom: 20px; }
+h1 { flex: 1; margin: 0; font-size: 22px; }
+h2 { margin: 28px 4px 8px; font-size: 13px; font-weight: 400; color: var(--sub); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 0; border-radius: 10px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.button:hover { background: var(--hover); }
+.primary { background: #fff; color: #111; font-weight: 700; }
+.primary:hover { background: #dcdce0; }
+
+/* Logo of a site; an added site shows its first letter until (or unless) its icon loads. */
+.logo { display: grid; place-items: center; width: 64px; height: 64px; }
+.logo > * { grid-area: 1 / 1; }
+.logo img { width: 100%; height: 100%; object-fit: contain; }
+.logo img.site { border-radius: 22%; }
+.logo b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 22%; background: #3b3d47; font-size: 28px; }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
+.tile { display: block; text-align: center; }
+.tile .art { display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 8px; border-radius: 14px; background: var(--card); transition: background .15s, transform .15s; }
+.tile:hover .art, .tile:focus-visible .art { background: var(--hover); transform: scale(1.03); }
+.tile .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.tile.add .art { border: 2px dashed #4a4d59; background: none; color: var(--sub); font-size: 36px; }
+.keys { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: auto; padding-top: 24px; font-size: 12px; color: var(--sub); }
+
+.settings { width: 100%; max-width: 704px; margin: 0 auto; }
+.group { overflow: hidden; border-radius: 14px; background: var(--card); }
+.row { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; }
+.row + .row { border-top: 1px solid var(--line); }
+.row .logo { flex: none; width: 32px; height: 32px; }
+.row .logo b { font-size: 15px; }
+.row .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.row small { display: block; font-size: 13px; color: var(--sub); }
+.row .button { flex: none; background: var(--hover); }
+.row .button:hover { background: #3b3d47; }
+.row .button[data-sure] { background: #d92c2c; }
+form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 16px; }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); }
+input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #5c5f6c; border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; }
+::placeholder { color: #8b8e9a; }
+form .button { grid-column: 1 / -1; }
+[role="alert"] { margin: 8px 4px 0; color: #ff8a8a; }
+
+@media (max-width: 480px) { body { padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .tile .art { transition: none; } }

@@ -1,4 +1,4 @@
-// Injected into every page. Rust calls window.__overlay.{pin,next,skip}.
+// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,next,skip}.
 (() => {
   // Known buttons first; the label patterns cover sites (or redesigns) the selectors miss.
   const BUTTONS = {
@@ -12,19 +12,29 @@
     },
   };
 
-  const find = ({ css, label }) =>
-    document.querySelector(css) ??
-    [...document.querySelectorAll('button, [role="button"], a')].find((el) =>
-      label.test(el.getAttribute('aria-label') || el.textContent),
-    );
+  const plain = (s) => (s ?? '').replace(/\s+/g, '').toLowerCase();
 
-  const press = async (button) => {
+  // `text` is what the user typed for this site; it replaces the built-in rules.
+  const find = ({ css, label }, text) => {
+    const els = [...document.querySelectorAll('button, [role="button"], a')];
+    if (text) {
+      const want = plain(text);
+      const named = (test) => els.find((el) => [el.getAttribute('aria-label'), el.textContent].some((s) => test(plain(s))));
+      // Around an iframe player the page may only say something similar ("next episode preview"), so there it must match exactly.
+      return named((s) => s === want) ?? (document.querySelector('video') ? named((s) => s.includes(want)) : undefined);
+    }
+    return document.querySelector(css) ?? els.find((el) => label.test(el.getAttribute('aria-label') || el.textContent));
+  };
+
+  const press = async (button, text) => {
+    // Every iframe gets the command; only the ones that play video may act, not ads or comments.
+    if (window !== window.top && !document.querySelector('video')) return;
     // Players only render their controls after mouse movement.
     const target = document.querySelector('video');
     for (const type of ['pointermove', 'mousemove'])
       target?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 50, clientY: 50 }));
     for (let i = 0; i < 10; i++) {
-      const el = find(button);
+      const el = find(button, text);
       if (el) return el.click();
       await new Promise((r) => setTimeout(r, 100));
     }
@@ -40,13 +50,31 @@
     #masthead-container { display: none !important; }
   `);
 
+  // The old page stays up until the next site answers; dim it and spin so the click visibly registered.
+  const loader = new CSSStyleSheet();
+  loader.replaceSync(`
+    html::before, html::after { content: '' !important; display: block !important; position: fixed !important; z-index: 2147483647 !important; pointer-events: none !important; box-sizing: border-box !important; }
+    html::before { inset: 0 !important; background: rgb(0 0 0 / .7) !important; }
+    html::after { top: calc(50vh - 24px) !important; left: calc(50vw - 24px) !important; width: 48px !important; height: 48px !important; border: 4px solid rgb(255 255 255 / .25) !important; border-top-color: #fff !important; border-radius: 50% !important; animation: __overlay-spin .8s linear infinite !important; }
+    @keyframes __overlay-spin { to { transform: rotate(1turn); } }
+  `);
+
+  const apply = (style, on) => {
+    const rest = document.adoptedStyleSheets.filter((s) => s !== style);
+    document.adoptedStyleSheets = on ? [...rest, style] : rest;
+  };
+
   window.__overlay = {
     pin(on) {
-      const rest = document.adoptedStyleSheets.filter((s) => s !== sheet);
-      document.adoptedStyleSheets = on ? [...rest, sheet] : rest;
+      apply(sheet, on);
       window.dispatchEvent(new Event('resize'));
     },
-    next: () => press(BUTTONS.next),
-    skip: () => press(BUTTONS.skip),
+    loading() {
+      apply(loader, true);
+      // Going back can restore this page as it was left, loader included.
+      window.addEventListener('pagehide', () => apply(loader, false), { once: true });
+    },
+    next: (text) => press(BUTTONS.next, text),
+    skip: (text) => press(BUTTONS.skip, text),
   };
 })();

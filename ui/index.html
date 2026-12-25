@@ -1,23 +1,26 @@
 <!doctype html>
 <html lang="ko">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
 <title>오버레이 플레이어</title>
-<style>
-  body { margin: 0; padding: 32px; background: #141414; color: #eee; font: 16px/1.6 "Malgun Gothic", sans-serif; }
-  nav { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; }
-  a { padding: 12px 20px; border-radius: 8px; background: #2b2b2b; color: #fff; text-decoration: none; }
-  a:hover, a:focus-visible { background: #444; }
-  kbd { display: inline-block; min-width: 184px; color: #9cf; font-family: inherit; }
-</style>
-<nav>
-  <a href="https://www.netflix.com/browse">넷플릭스</a>
-  <a href="https://www.youtube.com/">유튜브</a>
-  <a href="https://www.coupangplay.com/">쿠팡플레이</a>
+<link rel="stylesheet" href="style.css">
+<header>
+  <h1>무엇을 볼까요?</h1>
+  <a class="button" href="settings.html">설정</a>
+</header>
+<nav class="tiles">
+  <a class="tile" href="https://www.netflix.com/browse"><span class="art"><span class="logo"><img src="logos/netflix.svg" alt=""></span></span><span class="name">넷플릭스</span></a>
+  <a class="tile" href="https://www.youtube.com/"><span class="art"><span class="logo"><img src="logos/youtube.svg" alt=""></span></span><span class="name">유튜브</span></a>
+  <a class="tile" href="https://www.coupangplay.com/"><span class="art"><span class="logo"><img src="logos/coupangplay.png" alt=""></span></span><span class="name">쿠팡플레이</span></a>
+  <a class="tile add" href="settings.html#add"><span class="art" aria-hidden="true">+</span><span class="name">사이트 추가</span></a>
 </nav>
-<div><kbd>Ctrl+Alt+L</kbd> 화면 고정 + 클릭 통과 켜기/끄기</div>
-<div><kbd>Ctrl+Alt+휠</kbd> 창 크기 조절</div>
-<div><kbd>Ctrl+Alt+화살표</kbd> 창을 화면 가장자리로 이동</div>
-<div><kbd>Ctrl+Alt+Shift+화살표</kbd> 창을 10px씩 이동</div>
-<div><kbd>Ctrl+Alt+N</kbd> 다음 화</div>
-<div><kbd>Ctrl+Alt+S</kbd> 오프닝 건너뛰기</div>
+<ul class="keys" aria-label="단축키">
+  <li><kbd>Ctrl+Alt+L</kbd> 화면 고정 + 클릭 통과</li>
+  <li><kbd>Ctrl+Alt+휠</kbd> 창 크기</li>
+  <li><kbd>Ctrl+Alt+화살표</kbd> 가장자리로 이동</li>
+  <li><kbd>Ctrl+Alt+Shift+화살표</kbd> 10px씩 이동</li>
+  <li><kbd>Ctrl+Alt+N</kbd> 다음 화</li>
+  <li><kbd>Ctrl+Alt+S</kbd> 오프닝 건너뛰기</li>
+</ul>
+<script type="module" src="home.js"></script>
 </html>
