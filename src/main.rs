@@ -23,6 +23,7 @@ const SITES: [(&str, &str); 3] = [
 ];
 
 const MIN_WIDTH: i32 = 200;
+const NUDGE: i32 = 10;
 
 static PINNED: AtomicBool = AtomicBool::new(false);
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -91,6 +92,11 @@ fn snap(w: &WebviewWindow, edge: Edge) -> tauri::Result<()> {
     );
     let outer = w.outer_position()?;
     w.set_position(PhysicalPosition::new(outer.x + x - f.left, outer.y + y - f.top))
+}
+
+fn nudge(w: &WebviewWindow, dx: i32, dy: i32) -> tauri::Result<()> {
+    let pos = w.outer_position()?;
+    w.set_position(PhysicalPosition::new(pos.x + dx, pos.y + dy))
 }
 
 /// Ctrl+Alt+wheel resizes the window and is hidden from the game; everything else passes through untouched.
@@ -162,6 +168,10 @@ fn main() {
                 ("Ctrl+Alt+Right", register(app, "Ctrl+Alt+Right", |w| snap(w, Edge::Right))),
                 ("Ctrl+Alt+Up", register(app, "Ctrl+Alt+Up", |w| snap(w, Edge::Top))),
                 ("Ctrl+Alt+Down", register(app, "Ctrl+Alt+Down", |w| snap(w, Edge::Bottom))),
+                ("Ctrl+Alt+Shift+Left", register(app, "Ctrl+Alt+Shift+Left", |w| nudge(w, -NUDGE, 0))),
+                ("Ctrl+Alt+Shift+Right", register(app, "Ctrl+Alt+Shift+Right", |w| nudge(w, NUDGE, 0))),
+                ("Ctrl+Alt+Shift+Up", register(app, "Ctrl+Alt+Shift+Up", |w| nudge(w, 0, -NUDGE))),
+                ("Ctrl+Alt+Shift+Down", register(app, "Ctrl+Alt+Shift+Down", |w| nudge(w, 0, NUDGE))),
             ]
             .into_iter()
             .filter_map(|(keys, ok)| (!ok).then_some(keys))
