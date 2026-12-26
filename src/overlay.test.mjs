@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-function load(labels, { iframe = false, video = false } = {}) {
+function load(labels, { iframe = false, video = false, host = 'example.com' } = {}) {
   const clicked = [];
   const els = labels.map((t) => ({ textContent: t, getAttribute: () => null, click: () => clicked.push(t) }));
   const window = new EventTarget();
@@ -17,6 +17,7 @@ function load(labels, { iframe = false, video = false } = {}) {
     Event,
     MouseEvent: Event,
     document,
+    location: { hostname: host },
   });
   return { overlay: window.__overlay, clicked, window, document };
 }
@@ -58,6 +59,34 @@ test('an iframe presses only when it plays video', async () => {
   await ad.overlay.next('');
   await player.overlay.next('');
   assert.deepEqual([ad.clicked, player.clicked], [[], ['다음 화']]);
+});
+
+test('play toggles only the largest video', () => {
+  const { overlay, document } = load([]);
+  const video = (size, paused) => ({ clientWidth: size, clientHeight: size, paused, play() { this.paused = false; }, pause() { this.paused = true; } });
+  const [preview, player] = [video(10, true), video(100, false)];
+  document.querySelectorAll = () => [preview, player];
+  overlay.play();
+  assert.deepEqual([preview.paused, player.paused], [true, true]);
+  overlay.play();
+  assert.deepEqual([preview.paused, player.paused], [true, false]);
+  document.querySelectorAll = () => [];
+  overlay.play();
+});
+
+test('seek moves the player, but on Netflix presses its own button', async () => {
+  const { overlay, document } = load([]);
+  const video = { clientWidth: 1, clientHeight: 1, currentTime: 30 };
+  document.querySelectorAll = () => [video];
+  overlay.seek(-10);
+  assert.equal(video.currentTime, 20);
+
+  const netflix = load([], { host: 'www.netflix.com' });
+  const pressed = [];
+  netflix.document.querySelectorAll = () => [video];
+  netflix.document.querySelector = (css) => (css === 'video' ? null : { click: () => pressed.push(css) });
+  await netflix.overlay.seek(10);
+  assert.deepEqual([video.currentTime, pressed], [20, ['[data-uia="control-forward10"]']]);
 });
 
 test('a partly matching button is pressed only next to a video', async () => {

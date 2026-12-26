@@ -1,4 +1,4 @@
-// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,next,skip}.
+// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,play,seek,next,skip}.
 (() => {
   // Known buttons first; the label patterns cover sites (or redesigns) the selectors miss.
   const BUTTONS = {
@@ -40,6 +40,26 @@
     }
   };
 
+  // Pages also hold small preview videos; the player is the largest one.
+  const player = () => {
+    const area = (v) => v.clientWidth * v.clientHeight;
+    return [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a))[0];
+  };
+
+  const play = () => {
+    const video = player();
+    if (video?.paused) video.play();
+    else video?.pause();
+  };
+
+  const seek = (seconds) => {
+    // Netflix stops with an error when the position is set directly; its own buttons move 10 seconds.
+    if (location.hostname.endsWith('netflix.com'))
+      return press({ css: `[data-uia="control-${seconds < 0 ? 'back' : 'forward'}10"]`, label: /(?!)/ });
+    const video = player();
+    if (video) video.currentTime += seconds;
+  };
+
   // Netflix's player already fills the window; YouTube's has to be stretched over the page.
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
@@ -74,6 +94,8 @@
       // Going back can restore this page as it was left, loader included.
       window.addEventListener('pagehide', () => apply(loader, false), { once: true });
     },
+    play,
+    seek,
     next: (text) => press(BUTTONS.next, text),
     skip: (text) => press(BUTTONS.skip, text),
   };

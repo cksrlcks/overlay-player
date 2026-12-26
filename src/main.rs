@@ -1,15 +1,19 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod keys;
 mod sites;
+mod store;
 
 use std::cell::RefCell;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use keys::{ACTIONS, Action, Keys};
+use serde::Serialize;
 use sites::{Site, Sites, site_for};
 use tauri::menu::{Menu, MenuBuilder};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_4, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Settings4,
@@ -30,9 +34,10 @@ const SITES: [(&str, &str); 3] = [
     ("https://www.youtube.com/", "유튜브"),
     ("https://www.coupangplay.com/", "쿠팡플레이"),
 ];
-/// Bundled pages.
+/// Bundled start page.
 const HOME: &str = "http://tauri.localhost/";
-const SETTINGS: &str = "http://tauri.localhost/settings.html";
+/// Menu entry and window label.
+const SETTINGS: &str = "settings";
 /// Address of the page's logo; the touch icon is the large one.
 const ICON: &str = r#"(document.querySelector('link[rel~="apple-touch-icon"]') ?? document.querySelector('link[rel~="icon"]'))?.href ?? ''"#;
 
@@ -108,7 +113,11 @@ fn save_passwords(w: &WebviewWindow) -> tauri::Result<()> {
 fn press(w: &WebviewWindow, button: &str, text: fn(&Site) -> &String) -> tauri::Result<()> {
     let sites = w.state::<Sites>().list();
     let text = site_for(&sites, &w.url()?).map(text).cloned().unwrap_or_default();
-    let js = format!("window.__overlay?.{button}({})", serde_json::to_string(&text)?);
+    run(w, format!("window.__overlay?.{button}({})", serde_json::to_string(&text)?))
+}
+
+/// Runs the script in the page and in every iframe.
+fn run(w: &WebviewWindow, js: String) -> tauri::Result<()> {
     w.eval(&js)?;
     // Sent natively: with postMessage any page could forge the command.
     w.with_webview(move |_| {
@@ -129,9 +138,72 @@ fn site_menu(app: &AppHandle, added: &[Site]) -> tauri::Result<Menu<tauri::Wry>>
     menu.text(SETTINGS, "설정").build()
 }
 
-fn show_in_menu(w: &WebviewWindow, sites: Vec<Site>) -> Result<Vec<Site>, String> {
-    site_menu(w.app_handle(), &sites).and_then(|menu| w.set_menu(menu)).map_err(|e| e.to_string())?;
+fn show_in_menu(app: &AppHandle, sites: Vec<Site>) -> Result<Vec<Site>, String> {
+    if let Some(w) = app.get_webview_window("main") {
+        site_menu(app, &sites)
+            .and_then(|menu| w.set_menu(menu))
+            // A pinned window hides its menu; the new one must stay hidden too.
+            .and_then(|_| if PINNED.load(Ordering::Relaxed) { w.hide_menu() } else { Ok(()) })
+            .map_err(|e| e.to_string())?;
+    }
+    refresh_home(app);
     Ok(sites)
+}
+
+/// The start page lists sites and keys, so it is reloaded when the settings window changes them.
+fn refresh_home(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main")
+        && w.url().is_ok_and(|url| url.as_str().starts_with(HOME))
+    {
+        let _ = w.eval("location.reload()");
+    }
+}
+
+fn show_settings(app: &AppHandle, tab: &str) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        w.eval(format!("location.hash = {}", serde_json::to_string(tab)?))?;
+        w.unminimize()?;
+        return w.set_focus();
+    }
+    let Some(main) = app.get_webview_window("main") else { return Ok(()) };
+    let handle = app.clone();
+    // Owned by the main window: stays above it and closes with it.
+    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App(format!("settings.html#{tab}").into()))
+        .title("설정 - 오버레이 플레이어")
+        .inner_size(720.0, 680.0)
+        .center()
+        .parent(&main)?
+        .build()?
+        .on_window_event(move |event| {
+            // Closed while waiting for a key: the shortcuts are still paused.
+            if let WindowEvent::Destroyed = event {
+                register_keys(&handle);
+            }
+        });
+    Ok(())
+}
+
+/// Building a window inside an event handler or a sync command deadlocks on Windows, hence the task.
+fn open_settings_window(app: AppHandle, tab: String) {
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = show_settings(&app, &tab) {
+            eprintln!("settings did not open: {e}");
+        }
+    });
+}
+
+#[derive(Serialize)]
+struct KeyState {
+    key: String,
+    /// False when another program holds the key.
+    active: bool,
+}
+
+#[derive(Serialize)]
+struct ActionKeys {
+    action: Action,
+    label: &'static str,
+    keys: Vec<KeyState>,
 }
 
 // Tauri lets only the bundled pages call these; the sites themselves are refused.
@@ -141,13 +213,65 @@ fn sites(sites: State<Sites>) -> Vec<Site> {
 }
 
 #[tauri::command]
-fn add_site(window: WebviewWindow, sites: State<Sites>, site: Site) -> Result<Vec<Site>, String> {
-    show_in_menu(&window, sites.add(site)?)
+fn add_site(app: AppHandle, sites: State<Sites>, site: Site) -> Result<Vec<Site>, String> {
+    show_in_menu(&app, sites.add(site)?)
 }
 
 #[tauri::command]
-fn remove_site(window: WebviewWindow, sites: State<Sites>, url: String) -> Result<Vec<Site>, String> {
-    show_in_menu(&window, sites.remove(&url)?)
+fn remove_site(app: AppHandle, sites: State<Sites>, url: String) -> Result<Vec<Site>, String> {
+    show_in_menu(&app, sites.remove(&url)?)
+}
+
+#[tauri::command]
+fn open_settings(app: AppHandle, tab: String) {
+    open_settings_window(app, tab);
+}
+
+#[tauri::command]
+fn keys(app: AppHandle, keys: State<Keys>) -> Vec<ActionKeys> {
+    let bound = keys.list();
+    let state = |key: &str| KeyState { key: key.into(), active: app.global_shortcut().is_registered(key) };
+    ACTIONS
+        .iter()
+        .map(|&(action, label, _)| ActionKeys {
+            action,
+            label,
+            keys: bound.iter().filter(|b| b.action == action).map(|b| state(&b.key)).collect(),
+        })
+        .collect()
+}
+
+/// Lets the settings page see connected keys while it waits for one.
+#[tauri::command]
+fn pause_keys(app: AppHandle, on: bool) -> Result<(), String> {
+    if on {
+        return app.global_shortcut().unregister_all().map_err(|e| e.to_string());
+    }
+    register_keys(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn add_key(app: AppHandle, state: State<Keys>, action: Action, key: String) -> Result<Vec<ActionKeys>, String> {
+    let added = state.check(&key).and_then(|_| {
+        if !register(&app, &key, action) {
+            return Err("다른 프로그램이 이미 쓰는 키입니다.".into());
+        }
+        state.add(action, key)
+    });
+    // Also ends the pause, and drops the key again if it could not be saved.
+    register_keys(&app);
+    added?;
+    refresh_home(&app);
+    Ok(keys(app.clone(), state))
+}
+
+#[tauri::command]
+fn remove_key(app: AppHandle, state: State<Keys>, key: String) -> Result<Vec<ActionKeys>, String> {
+    state.remove(&key)?;
+    register_keys(&app);
+    refresh_home(&app);
+    Ok(keys(app.clone(), state))
 }
 
 /// Pinned = borderless, video only, mouse goes to the game underneath.
@@ -243,12 +367,33 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
-fn register(app: &AppHandle, keys: &str, action: fn(&WebviewWindow) -> tauri::Result<()>) -> bool {
+fn act(w: &WebviewWindow, action: Action) -> tauri::Result<()> {
+    match action {
+        Action::Play => run(w, "window.__overlay?.play()".into()),
+        Action::Back => run(w, "window.__overlay?.seek(-10)".into()),
+        Action::Forward => run(w, "window.__overlay?.seek(10)".into()),
+        Action::Skip => press(w, "skip", |s| &s.skip),
+        Action::Next => press(w, "next", |s| &s.next),
+        Action::Pin => toggle_pin(w),
+        Action::Grow => resize(w, true),
+        Action::Shrink => resize(w, false),
+        Action::SnapLeft => snap(w, Edge::Left),
+        Action::SnapRight => snap(w, Edge::Right),
+        Action::SnapTop => snap(w, Edge::Top),
+        Action::SnapBottom => snap(w, Edge::Bottom),
+        Action::NudgeLeft => nudge(w, -NUDGE, 0),
+        Action::NudgeRight => nudge(w, NUDGE, 0),
+        Action::NudgeUp => nudge(w, 0, -NUDGE),
+        Action::NudgeDown => nudge(w, 0, NUDGE),
+    }
+}
+
+fn register(app: &AppHandle, key: &str, action: Action) -> bool {
     app.global_shortcut()
-        .on_shortcut(keys, move |app, _, event| {
+        .on_shortcut(key, move |app, _, event| {
             if event.state == ShortcutState::Pressed
                 && let Some(w) = app.get_webview_window("main")
-                && let Err(e) = action(&w)
+                && let Err(e) = act(&w, action)
             {
                 eprintln!("shortcut failed: {e}");
             }
@@ -256,20 +401,49 @@ fn register(app: &AppHandle, keys: &str, action: fn(&WebviewWindow) -> tauri::Re
         .is_ok()
 }
 
+/// Makes the registered shortcuts match the saved ones; the title names those another program holds.
+fn register_keys(app: &AppHandle) {
+    let _ = app.global_shortcut().unregister_all();
+    let mut taken = app.state::<Keys>().list();
+    taken.retain(|b| !register(app, &b.key, b.action));
+    let taken: Vec<_> = taken.iter().map(|b| b.key.replace("Key", "").replace("Arrow", "")).collect();
+    let title = if taken.is_empty() {
+        TITLE.to_string()
+    } else {
+        format!("{TITLE} - 다른 프로그램이 쓰는 단축키: {}", taken.join(", "))
+    };
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.set_title(&title);
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![sites, add_site, remove_site])
+        .invoke_handler(tauri::generate_handler![
+            sites,
+            add_site,
+            remove_site,
+            open_settings,
+            keys,
+            pause_keys,
+            add_key,
+            remove_key
+        ])
         .setup(|app| {
             let sites = Sites::load(app.path().app_config_dir()?.join("sites.json"))?;
             let menu = site_menu(app.handle(), &sites.list())?;
             app.manage(sites);
+            app.manage(Keys::load(app.path().app_config_dir()?.join("keys.json"))?);
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(TITLE)
                 .inner_size(960.0, 540.0)
                 .always_on_top(true)
                 .menu(menu)
                 .on_menu_event(|w, event| {
+                    if event.id() == SETTINGS {
+                        return open_settings_window(w.app_handle().clone(), "sites".into());
+                    }
                     if let (Some(w), Ok(url)) = (w.get_webview_window("main"), event.id().as_ref().parse()) {
                         let _ = w.eval("__overlay.loading()");
                         let _ = w.navigate(url);
@@ -298,25 +472,7 @@ fn main() {
             let app = app.handle();
             let _ = APP.set(app.clone());
             unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), None, 0)? };
-            let taken: Vec<_> = [
-                ("Ctrl+Alt+L", register(app, "Ctrl+Alt+L", toggle_pin)),
-                ("Ctrl+Alt+N", register(app, "Ctrl+Alt+N", |w| press(w, "next", |s| &s.next))),
-                ("Ctrl+Alt+S", register(app, "Ctrl+Alt+S", |w| press(w, "skip", |s| &s.skip))),
-                ("Ctrl+Alt+Left", register(app, "Ctrl+Alt+Left", |w| snap(w, Edge::Left))),
-                ("Ctrl+Alt+Right", register(app, "Ctrl+Alt+Right", |w| snap(w, Edge::Right))),
-                ("Ctrl+Alt+Up", register(app, "Ctrl+Alt+Up", |w| snap(w, Edge::Top))),
-                ("Ctrl+Alt+Down", register(app, "Ctrl+Alt+Down", |w| snap(w, Edge::Bottom))),
-                ("Ctrl+Alt+Shift+Left", register(app, "Ctrl+Alt+Shift+Left", |w| nudge(w, -NUDGE, 0))),
-                ("Ctrl+Alt+Shift+Right", register(app, "Ctrl+Alt+Shift+Right", |w| nudge(w, NUDGE, 0))),
-                ("Ctrl+Alt+Shift+Up", register(app, "Ctrl+Alt+Shift+Up", |w| nudge(w, 0, -NUDGE))),
-                ("Ctrl+Alt+Shift+Down", register(app, "Ctrl+Alt+Shift+Down", |w| nudge(w, 0, NUDGE))),
-            ]
-            .into_iter()
-            .filter_map(|(keys, ok)| (!ok).then_some(keys))
-            .collect();
-            if !taken.is_empty() {
-                window.set_title(&format!("{TITLE} - 다른 프로그램이 쓰는 단축키: {}", taken.join(", ")))?;
-            }
+            register_keys(app);
             Ok(())
         })
         .run(tauri::generate_context!())

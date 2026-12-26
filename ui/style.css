@@ -22,7 +22,7 @@ h2 { margin: 28px 4px 8px; font-size: 13px; font-weight: 400; color: var(--sub);
 .logo b { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 22%; background: #3b3d47; font-size: 28px; }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 20px 16px; }
-.tile { display: block; text-align: center; }
+.tile { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: center; cursor: pointer; }
 .tile .art { display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 8px; border-radius: 14px; background: var(--card); transition: background .15s, transform .15s; }
 .tile:hover .art, .tile:focus-visible .art { background: var(--hover); transform: scale(1.03); }
 .tile .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
@@ -40,6 +40,16 @@ h2 { margin: 28px 4px 8px; font-size: 13px; font-weight: 400; color: var(--sub);
 .row .button { flex: none; background: var(--hover); }
 .row .button:hover { background: #3b3d47; }
 .row .button[data-sure] { background: #d92c2c; }
+.tabs { display: flex; gap: 8px; margin-top: 16px; }
+.tabs [aria-current="true"] { background: #fff; color: #111; font-weight: 700; }
+.row.key { flex-wrap: wrap; }
+.row.key .text { flex: 1 0 150px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border: 1px solid #5c5f6c; border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.chip span { color: var(--sub); }
+.chip:hover { background: #3b3d47; }
+.chip.off { border-style: dashed; color: var(--sub); }
+.row .button.primary { background: #fff; }
 form { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; padding: 16px; }
 label { display: grid; gap: 4px; font-size: 13px; color: var(--sub); }
 input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #5c5f6c; border-radius: 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 15px; }
@@ -47,5 +57,9 @@ input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #5c5
 form .button { grid-column: 1 / -1; }
 [role="alert"] { margin: 8px 4px 0; color: #ff8a8a; }
 
-@media (max-width: 480px) { body { padding: 16px; } }
+@media (max-width: 480px) {
+  body { padding: 16px; }
+  .chips { order: 1; flex-basis: 100%; }
+  .chips:empty { display: none; }
+}
 @media (prefers-reduced-motion: reduce) { .tile .art { transition: none; } }

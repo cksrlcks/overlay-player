@@ -1,9 +1,11 @@
+use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::{fs, io};
 
 use serde::{Deserialize, Serialize};
 use tauri::Url;
+
+use crate::store;
 
 /// A site the user added. Empty `next` / `skip` means the built-in button patterns are used.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -26,18 +28,7 @@ pub struct Sites {
 
 impl Sites {
     pub fn load(path: PathBuf) -> io::Result<Self> {
-        let list = match fs::read(&path) {
-            Ok(json) => match serde_json::from_slice(&json) {
-                Ok(list) => list,
-                Err(_) => {
-                    // Keep the unreadable file so the next save does not overwrite it.
-                    fs::rename(&path, path.with_extension("json.bad"))?;
-                    Vec::new()
-                }
-            },
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
-            Err(e) => return Err(e),
-        };
+        let list = store::load(&path)?.unwrap_or_default();
         Ok(Self { path, list: Mutex::new(list) })
     }
 
@@ -81,19 +72,9 @@ impl Sites {
         let mut list = self.list.lock().unwrap();
         let mut new = list.clone();
         change(&mut new)?;
-        self.save(&new).map_err(|e| format!("저장하지 못했습니다: {e}"))?;
+        store::save(&self.path, &new)?;
         *list = new.clone();
         Ok(new)
-    }
-
-    fn save(&self, list: &[Site]) -> io::Result<()> {
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        // Write aside and swap, so a crash cannot leave half a file.
-        let tmp = self.path.with_extension("json.tmp");
-        fs::write(&tmp, serde_json::to_vec_pretty(list)?)?;
-        fs::rename(tmp, &self.path)
     }
 }
 
@@ -125,6 +106,8 @@ pub fn site_for<'a>(list: &'a [Site], page: &Url) -> Option<&'a Site> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
 
     fn site(name: &str, url: &str) -> Site {

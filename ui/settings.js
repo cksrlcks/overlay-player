@@ -2,7 +2,7 @@ import { element, invoke, logo } from './shared.js';
 
 const form = document.querySelector('form');
 const error = document.querySelector('[role="alert"]');
-const list = document.querySelector('#sites');
+const list = document.querySelector('#site-list');
 
 function row(site) {
   const detail = [site.url, site.next && `다음 화: ${site.next}`, site.skip && `건너뛰기: ${site.skip}`];
@@ -37,4 +37,13 @@ form.onsubmit = async (event) => {
 };
 
 await run('sites');
-if (location.hash === '#add') form.elements.name.focus();
+
+function show() {
+  const tab = location.hash === '#keys' ? 'keys' : 'sites';
+  error.textContent = '';
+  for (const section of document.querySelectorAll('[data-tab]')) section.hidden = section.dataset.tab !== tab;
+  for (const link of document.querySelectorAll('.tabs a')) link.setAttribute('aria-current', link.hash === `#${tab}`);
+  if (tab === 'sites') form.elements.name.focus();
+}
+window.addEventListener('hashchange', show);
+show();

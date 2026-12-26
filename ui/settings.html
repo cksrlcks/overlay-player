@@ -5,23 +5,32 @@
 <title>설정 - 오버레이 플레이어</title>
 <link rel="stylesheet" href="style.css">
 <main class="settings">
-  <header>
-    <a class="button" href="index.html" aria-label="시작 화면으로">←</a>
-    <h1>설정</h1>
-  </header>
-
-  <h2>내가 추가한 사이트</h2>
-  <ul class="group" id="sites"></ul>
-
-  <h2 id="add">사이트 추가</h2>
-  <form class="group">
-    <label>이름<input name="name" required maxlength="30"></label>
-    <label>주소<input name="url" required inputmode="url" placeholder="예: laftel.net"></label>
-    <label>다음 화 버튼 문구 (선택)<input name="next" placeholder="비우면 자동으로 찾기"></label>
-    <label>건너뛰기 버튼 문구 (선택)<input name="skip" placeholder="비우면 자동으로 찾기"></label>
-    <button class="button primary">추가</button>
-  </form>
+  <h1>설정</h1>
+  <nav class="tabs" aria-label="설정 메뉴">
+    <a class="button" href="#sites">사이트</a>
+    <a class="button" href="#keys">키 설정</a>
+  </nav>
   <div role="alert"></div>
+
+  <section data-tab="sites">
+    <h2>사이트 추가</h2>
+    <form class="group">
+      <label>이름<input name="name" required maxlength="30"></label>
+      <label>주소<input name="url" required inputmode="url" placeholder="예: laftel.net"></label>
+      <label>다음 화 버튼 문구 (선택)<input name="next" placeholder="비우면 자동으로 찾기"></label>
+      <label>건너뛰기 버튼 문구 (선택)<input name="skip" placeholder="비우면 자동으로 찾기"></label>
+      <button class="button primary">추가</button>
+    </form>
+    <h2>내가 추가한 사이트</h2>
+    <ul class="group" id="site-list"></ul>
+  </section>
+
+  <section data-tab="keys" hidden>
+    <h2>[키 추가]를 누른 다음 연결할 키를 누르세요. 연결한 키는 다른 프로그램에는 입력되지 않습니다.</h2>
+    <ul class="group" id="key-list"></ul>
+    <h2>Ctrl+Alt+휠은 항상 창 크기를 조절합니다.</h2>
+  </section>
 </main>
 <script type="module" src="settings.js"></script>
+<script type="module" src="settings-keys.js"></script>
 </html>

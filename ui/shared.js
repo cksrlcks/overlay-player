@@ -7,6 +7,12 @@ export function element(tag, className, ...children) {
   return el;
 }
 
+const ARROWS = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
+
+/** "Ctrl+Alt+KeyL" as people read it: "Ctrl+Alt+L". */
+export const keyName = (key) =>
+  key.replace(/Arrow\w+/, (arrow) => ARROWS[arrow]).replace(/\b(Key|Digit)(?=\w$)/, '').replace('Numpad', '숫자패드 ').replace('Super', 'Win');
+
 /** First letter of the name, covered by the site's own icon once that loads. */
 export function logo(site) {
   const letter = element('b', '', [...site.name][0].toUpperCase());
