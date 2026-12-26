@@ -7,7 +7,14 @@ use tauri::Url;
 
 use crate::store;
 
-/// A site the user added. Empty `next` / `skip` means the built-in button patterns are used.
+/// Always in the list; their logos are bundled.
+const BUILT_IN: [(&str, &str, &str); 3] = [
+    ("https://www.netflix.com/browse", "넷플릭스", "/logos/netflix.svg"),
+    ("https://www.youtube.com/", "유튜브", "/logos/youtube.svg"),
+    ("https://www.coupangplay.com/", "쿠팡플레이", "/logos/coupangplay.png"),
+];
+
+/// A site on the start page, in the user's order. Empty `next` / `skip` means the built-in button patterns are used.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Site {
     pub name: String,
@@ -21,6 +28,13 @@ pub struct Site {
     pub icon: String,
 }
 
+impl Site {
+    /// Only bundled logos are local paths; an added site can never get one.
+    fn is_built_in(&self) -> bool {
+        self.icon.starts_with('/')
+    }
+}
+
 pub struct Sites {
     path: PathBuf,
     list: Mutex<Vec<Site>>,
@@ -28,7 +42,16 @@ pub struct Sites {
 
 impl Sites {
     pub fn load(path: PathBuf) -> io::Result<Self> {
-        let list = store::load(&path)?.unwrap_or_default();
+        let mut list: Vec<Site> = store::load(&path)?.unwrap_or_default();
+        for (url, name, icon) in BUILT_IN.into_iter().rev() {
+            match list.iter_mut().find(|s| s.url == url) {
+                Some(site) => site.icon = icon.into(),
+                None => list.insert(
+                    0,
+                    Site { name: name.into(), url: url.into(), next: String::new(), skip: String::new(), icon: icon.into() },
+                ),
+            }
+        }
         Ok(Self { path, list: Mutex::new(list) })
     }
 
@@ -49,7 +72,15 @@ impl Sites {
 
     pub fn remove(&self, url: &str) -> Result<Vec<Site>, String> {
         self.update(|list| {
-            list.retain(|s| s.url != url);
+            list.retain(|s| s.url != url || s.is_built_in());
+            Ok(())
+        })
+    }
+
+    /// Sites missing from `urls` go last.
+    pub fn order(&self, urls: &[String]) -> Result<Vec<Site>, String> {
+        self.update(|list| {
+            list.sort_by_key(|s| urls.iter().position(|u| *u == s.url).unwrap_or(usize::MAX));
             Ok(())
         })
     }
@@ -58,7 +89,7 @@ impl Sites {
     pub fn learn_icon(&self, page: &Url, icon: &str) -> Result<(), String> {
         let Some(site) = site_for(&self.list(), page).cloned() else { return Ok(()) };
         let web = Url::parse(icon).is_ok_and(|u| matches!(u.scheme(), "http" | "https"));
-        if !web || icon.len() > 2048 || icon == site.icon {
+        if !web || site.is_built_in() || icon.len() > 2048 || icon == site.icon {
             return Ok(());
         }
         self.update(|list| {
@@ -141,7 +172,16 @@ mod tests {
         sites.add(site("b", "b.com")).unwrap();
         sites.remove("https://a.com/").unwrap();
         assert_eq!(Sites::load(path.clone()).unwrap().list(), sites.list());
-        assert_eq!(sites.list().len(), 1);
+        assert_eq!(sites.list().len(), BUILT_IN.len() + 1);
+
+        let urls = || sites.list().into_iter().map(|s| s.url).collect::<Vec<_>>();
+        let (netflix, youtube) = (BUILT_IN[0].0, BUILT_IN[1].0);
+        sites.remove(netflix).unwrap();
+        sites.order(&["https://b.com/".into(), youtube.into()]).unwrap();
+        assert_eq!(urls()[..3], ["https://b.com/", youtube, netflix]);
+        assert_eq!(Sites::load(path.clone()).unwrap().list(), sites.list());
+        sites.learn_icon(&Url::parse(youtube).unwrap(), "https://evil.com/x.png").unwrap();
+        assert!(sites.list()[1].is_built_in());
 
         let page = Url::parse("https://b.com/home").unwrap();
         sites.learn_icon(&page, "https://cdn.b.com/logo.png").unwrap();
@@ -150,7 +190,7 @@ mod tests {
         assert_eq!(Sites::load(path.clone()).unwrap().list()[0].icon, "https://cdn.b.com/logo.png");
 
         fs::write(&path, "{broken").unwrap();
-        assert!(Sites::load(path.clone()).unwrap().list().is_empty());
+        assert_eq!(Sites::load(path.clone()).unwrap().list().len(), BUILT_IN.len());
         assert_eq!(fs::read_to_string(dir.join("sites.json.bad")).unwrap(), "{broken");
         fs::remove_dir_all(dir).unwrap();
     }

@@ -4,33 +4,35 @@
 <meta name="viewport" content="width=device-width">
 <title>설정 - 오버레이 플레이어</title>
 <link rel="stylesheet" href="style.css">
-<main class="settings">
-  <h1>설정</h1>
-  <nav class="tabs" aria-label="설정 메뉴">
-    <a class="button" href="#sites">사이트</a>
-    <a class="button" href="#keys">키 설정</a>
-  </nav>
+<body class="settings">
+<h1>설정</h1>
+<nav aria-label="설정 메뉴">
+  <a href="#sites"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>사이트</a>
+  <a href="#keys"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10"/></svg>키 설정</a>
+</nav>
+<main>
   <div role="alert"></div>
 
   <section data-tab="sites">
-    <h2>사이트 추가</h2>
-    <form class="group">
+    <div class="title"><h2>사이트</h2><a class="button" id="add" href="#add">사이트 추가</a></div>
+    <p class="note">왼쪽 손잡이를 끌어 순서를 바꾸면 시작 화면과 메뉴에도 적용됩니다.</p>
+    <form hidden>
       <label>이름<input name="name" required maxlength="30"></label>
       <label>주소<input name="url" required inputmode="url" placeholder="예: laftel.net"></label>
       <label>다음 화 버튼 문구 (선택)<input name="next" placeholder="비우면 자동으로 찾기"></label>
       <label>건너뛰기 버튼 문구 (선택)<input name="skip" placeholder="비우면 자동으로 찾기"></label>
-      <button class="button primary">추가</button>
+      <div class="actions"><button class="button" type="reset">취소</button><button class="button primary">추가</button></div>
     </form>
-    <h2>내가 추가한 사이트</h2>
-    <ul class="group" id="site-list"></ul>
+    <ul id="site-list"></ul>
   </section>
 
   <section data-tab="keys" hidden>
-    <h2>[키 추가]를 누른 다음 연결할 키를 누르세요. 연결한 키는 다른 프로그램에는 입력되지 않습니다.</h2>
-    <ul class="group" id="key-list"></ul>
-    <h2>Ctrl+Alt+휠은 항상 창 크기를 조절합니다.</h2>
+    <div class="title"><h2>키 설정</h2></div>
+    <p class="note">[키 추가]를 누른 다음 연결할 키를 누르세요. 연결한 키는 다른 프로그램에는 입력되지 않습니다. Ctrl+Alt+휠은 항상 창 크기를 조절합니다.</p>
+    <ul id="key-list"></ul>
   </section>
 </main>
 <script type="module" src="settings.js"></script>
 <script type="module" src="settings-keys.js"></script>
+</body>
 </html>

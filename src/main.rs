@@ -5,8 +5,9 @@ mod sites;
 mod store;
 
 use std::cell::RefCell;
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use keys::{ACTIONS, Action, Keys};
 use serde::Serialize;
@@ -29,11 +30,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, Interface};
 
 const TITLE: &str = "오버레이 플레이어";
-const SITES: [(&str, &str); 3] = [
-    ("https://www.netflix.com/browse", "넷플릭스"),
-    ("https://www.youtube.com/", "유튜브"),
-    ("https://www.coupangplay.com/", "쿠팡플레이"),
-];
 /// Bundled start page.
 const HOME: &str = "http://tauri.localhost/";
 /// Menu entry and window label.
@@ -131,10 +127,9 @@ fn run(w: &WebviewWindow, js: String) -> tauri::Result<()> {
     })
 }
 
-fn site_menu(app: &AppHandle, added: &[Site]) -> tauri::Result<Menu<tauri::Wry>> {
-    let menu = SITES.iter().fold(MenuBuilder::new(app).text(HOME, "홈"), |m, (url, name)| m.text(*url, *name));
+fn site_menu(app: &AppHandle, sites: &[Site]) -> tauri::Result<Menu<tauri::Wry>> {
     // A single & would underline the next letter instead of showing.
-    let menu = added.iter().fold(menu, |m, s| m.text(&s.url, s.name.replace('&', "&&")));
+    let menu = sites.iter().fold(MenuBuilder::new(app).text(HOME, "홈"), |m, s| m.text(&s.url, s.name.replace('&', "&&")));
     menu.text(SETTINGS, "설정").build()
 }
 
@@ -170,7 +165,7 @@ fn show_settings(app: &AppHandle, tab: &str) -> tauri::Result<()> {
     // Owned by the main window: stays above it and closes with it.
     WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App(format!("settings.html#{tab}").into()))
         .title("설정 - 오버레이 플레이어")
-        .inner_size(720.0, 680.0)
+        .inner_size(840.0, 680.0)
         .center()
         .parent(&main)?
         .build()?
@@ -220,6 +215,11 @@ fn add_site(app: AppHandle, sites: State<Sites>, site: Site) -> Result<Vec<Site>
 #[tauri::command]
 fn remove_site(app: AppHandle, sites: State<Sites>, url: String) -> Result<Vec<Site>, String> {
     show_in_menu(&app, sites.remove(&url)?)
+}
+
+#[tauri::command]
+fn order_sites(app: AppHandle, sites: State<Sites>, urls: Vec<String>) -> Result<Vec<Site>, String> {
+    show_in_menu(&app, sites.order(&urls)?)
 }
 
 #[tauri::command]
@@ -388,14 +388,33 @@ fn act(w: &WebviewWindow, action: Action) -> tauri::Result<()> {
     }
 }
 
+/// Repeats the action until `turn` changes (key released or pressed again) or its shortcut is unregistered.
+fn repeat(w: WebviewWindow, action: Action, turn: &Arc<AtomicU32>) {
+    let (mine, turn) = (turn.load(Ordering::Relaxed), Arc::downgrade(turn));
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        while turn.upgrade().is_some_and(|t| t.load(Ordering::Relaxed) == mine) && act(&w, action).is_ok() {
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    });
+}
+
 fn register(app: &AppHandle, key: &str, action: Action) -> bool {
+    // Windows reports a held shortcut only once, so holding is repeated here.
+    let repeats = matches!(action, Action::NudgeLeft | Action::NudgeRight | Action::NudgeUp | Action::NudgeDown);
+    let turn = Arc::new(AtomicU32::new(0));
     app.global_shortcut()
         .on_shortcut(key, move |app, _, event| {
+            turn.fetch_add(1, Ordering::Relaxed);
             if event.state == ShortcutState::Pressed
                 && let Some(w) = app.get_webview_window("main")
-                && let Err(e) = act(&w, action)
             {
-                eprintln!("shortcut failed: {e}");
+                if let Err(e) = act(&w, action) {
+                    eprintln!("shortcut failed: {e}");
+                }
+                if repeats {
+                    repeat(w, action, &turn);
+                }
             }
         })
         .is_ok()
@@ -424,6 +443,7 @@ fn main() {
             sites,
             add_site,
             remove_site,
+            order_sites,
             open_settings,
             keys,
             pause_keys,

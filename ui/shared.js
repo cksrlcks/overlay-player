@@ -13,13 +13,17 @@ const ARROWS = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown:
 export const keyName = (key) =>
   key.replace(/Arrow\w+/, (arrow) => ARROWS[arrow]).replace(/\b(Key|Digit)(?=\w$)/, '').replace('Numpad', '숫자패드 ').replace('Super', 'Win');
 
+/** Only the bundled logos are local paths. */
+export const isBuiltIn = (site) => site.icon.startsWith('/');
+
 /** First letter of the name, covered by the site's own icon once that loads. */
 export function logo(site) {
   const letter = element('b', '', [...site.name][0].toUpperCase());
   const box = element('span', 'logo', letter);
   box.setAttribute('aria-hidden', 'true');
   const icon = new Image();
-  icon.className = 'site';
+  // Bundled logos have their own shape; the rest get rounded like app icons.
+  if (!isBuiltIn(site)) icon.className = 'site';
   icon.onload = () => letter.replaceWith(icon);
   icon.src = site.icon || new URL('/favicon.ico', site.url).href;
   return box;
