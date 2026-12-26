@@ -38,14 +38,14 @@ pub const ACTIONS: [(Action, &str, &[&str]); 16] = [
     (Action::Pin, "화면 고정 + 클릭 통과", &["Ctrl+Alt+KeyL"]),
     (Action::Grow, "창 크게", &[]),
     (Action::Shrink, "창 작게", &[]),
-    (Action::SnapLeft, "왼쪽 끝으로", &["Ctrl+Alt+ArrowLeft"]),
-    (Action::SnapRight, "오른쪽 끝으로", &["Ctrl+Alt+ArrowRight"]),
-    (Action::SnapTop, "위쪽 끝으로", &["Ctrl+Alt+ArrowUp"]),
-    (Action::SnapBottom, "아래쪽 끝으로", &["Ctrl+Alt+ArrowDown"]),
-    (Action::NudgeLeft, "왼쪽으로 조금", &["Ctrl+Alt+Shift+ArrowLeft"]),
-    (Action::NudgeRight, "오른쪽으로 조금", &["Ctrl+Alt+Shift+ArrowRight"]),
-    (Action::NudgeUp, "위로 조금", &["Ctrl+Alt+Shift+ArrowUp"]),
-    (Action::NudgeDown, "아래로 조금", &["Ctrl+Alt+Shift+ArrowDown"]),
+    (Action::SnapLeft, "왼쪽 끝으로", &["Ctrl+Alt+Shift+ArrowLeft"]),
+    (Action::SnapRight, "오른쪽 끝으로", &["Ctrl+Alt+Shift+ArrowRight"]),
+    (Action::SnapTop, "위쪽 끝으로", &["Ctrl+Alt+Shift+ArrowUp"]),
+    (Action::SnapBottom, "아래쪽 끝으로", &["Ctrl+Alt+Shift+ArrowDown"]),
+    (Action::NudgeLeft, "왼쪽으로 조금", &["Ctrl+Alt+ArrowLeft"]),
+    (Action::NudgeRight, "오른쪽으로 조금", &["Ctrl+Alt+ArrowRight"]),
+    (Action::NudgeUp, "위로 조금", &["Ctrl+Alt+ArrowUp"]),
+    (Action::NudgeDown, "아래로 조금", &["Ctrl+Alt+ArrowDown"]),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
