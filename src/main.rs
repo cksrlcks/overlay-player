@@ -274,6 +274,14 @@ fn remove_key(app: AppHandle, state: State<Keys>, key: String) -> Result<Vec<Act
     Ok(keys(app.clone(), state))
 }
 
+#[tauri::command]
+fn reset_keys(app: AppHandle, state: State<Keys>) -> Result<Vec<ActionKeys>, String> {
+    state.reset()?;
+    register_keys(&app);
+    refresh_home(&app);
+    Ok(keys(app.clone(), state))
+}
+
 /// Pinned = borderless, video only, mouse goes to the game underneath.
 fn toggle_pin(w: &WebviewWindow) -> tauri::Result<()> {
     let on = !PINNED.fetch_xor(true, Ordering::Relaxed);
@@ -448,7 +456,8 @@ fn main() {
             keys,
             pause_keys,
             add_key,
-            remove_key
+            remove_key,
+            reset_keys
         ])
         .setup(|app| {
             let sites = Sites::load(app.path().app_config_dir()?.join("sites.json"))?;

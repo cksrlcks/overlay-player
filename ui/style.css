@@ -56,7 +56,7 @@ summary:hover { color: var(--text); }
 .row small { display: block; font-size: 13px; color: var(--sub); }
 .row .button { flex: none; background: var(--hover); }
 .row .button:hover { background: #3b3d47; }
-.row .button[data-sure] { background: #d92c2c; }
+.row .button[data-sure], .title .button[data-sure] { background: #d92c2c; }
 .row.key { flex-wrap: wrap; }
 .row.key .text { flex: 1 0 150px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }

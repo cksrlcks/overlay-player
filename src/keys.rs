@@ -94,6 +94,10 @@ impl Keys {
         self.update(|list| list.retain(|b| b.key != key))
     }
 
+    pub fn reset(&self) -> Result<(), String> {
+        self.update(|list| *list = defaults())
+    }
+
     fn update(&self, change: impl FnOnce(&mut Vec<Binding>)) -> Result<(), String> {
         let mut list = self.list.lock().unwrap();
         let mut new = list.clone();
@@ -150,6 +154,8 @@ mod tests {
         keys.remove("Ctrl+Alt+KeyL").unwrap();
         assert_eq!(Keys::load(path).unwrap().list(), keys.list());
         assert_eq!(keys.list().len(), defaults().len() + 1);
+        keys.reset().unwrap();
+        assert_eq!(Keys::load(dir.join("keys.json")).unwrap().list(), defaults());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

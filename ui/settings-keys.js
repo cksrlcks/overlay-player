@@ -2,6 +2,7 @@ import { element, invoke, keyName } from './shared.js';
 
 const error = document.querySelector('[role="alert"]');
 const list = document.querySelector('#key-list');
+const reset = document.querySelector('#reset-keys');
 let capturing = null;
 
 function chip(action, { key, active }) {
@@ -53,6 +54,18 @@ async function stop() {
   release();
   await invoke('pause_keys', { on: false });
 }
+
+function askReset(sure) {
+  sure ? (reset.dataset.sure = '1') : delete reset.dataset.sure;
+  reset.textContent = sure ? '정말 되돌리기' : '기본값으로 되돌리기';
+}
+reset.onclick = async () => {
+  await stop();
+  if (!reset.dataset.sure) return askReset(true);
+  askReset(false);
+  await run('reset_keys');
+};
+reset.onblur = () => askReset(false);
 
 window.addEventListener('keydown', (event) => {
   if (!capturing) return;
