@@ -14,7 +14,7 @@ use serde::Serialize;
 use sites::{Site, Sites, site_for};
 use tauri::menu::{Menu, MenuBuilder};
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_4, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Settings4,
@@ -24,9 +24,9 @@ use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, LWA_ALPHA, MSLLHOOKSTRUCT, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_MOUSE_LL,
-    WM_MOUSEWHEEL, WS_EX_LAYERED,
+    CallNextHookEx, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, LWA_ALPHA, MSLLHOOKSTRUCT,
+    SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPlacement,
+    SetWindowPos, SetWindowsHookExW, WH_MOUSE_LL, WINDOWPLACEMENT, WM_MOUSEWHEEL, WS_EX_LAYERED,
 };
 use windows::core::{BOOL, HSTRING, Interface};
 
@@ -387,6 +387,35 @@ fn nudge(w: &WebviewWindow, dx: i32, dy: i32) -> tauri::Result<()> {
     w.set_position(PhysicalPosition::new(pos.x + dx, pos.y + dy))
 }
 
+/// The placement holds the normal rect even while the window is minimized or maximized.
+fn placement(w: &WebviewWindow) -> tauri::Result<WINDOWPLACEMENT> {
+    let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(w.hwnd()?, &mut p).map_err(std::io::Error::from)? };
+    Ok(p)
+}
+
+fn save_place(w: &WebviewWindow) {
+    let saved = placement(w).and_then(|p| Ok((p.rcNormalPosition, w.app_handle().path().app_config_dir()?)));
+    let result = saved.map_err(|e| e.to_string()).and_then(|(r, dir)| {
+        store::save(&dir.join("window.json"), &(r.left, r.top, r.right, r.bottom))
+    });
+    if let Err(e) = result {
+        eprintln!("window place not saved: {e}");
+    }
+}
+
+/// Windows itself moves the rect back on screen when its monitor is gone.
+fn restore_place(w: &WebviewWindow) -> tauri::Result<()> {
+    if let Some((left, top, right, bottom)) = store::load(&w.app_handle().path().app_config_dir()?.join("window.json"))? {
+        let mut p = placement(w)?;
+        p.rcNormalPosition = RECT { left, top, right, bottom };
+        // Tauri shows the window afterwards, so that its own state stays right.
+        p.showCmd = SW_HIDE.0 as u32;
+        unsafe { SetWindowPlacement(w.hwnd()?, &p).map_err(std::io::Error::from)? };
+    }
+    Ok(())
+}
+
 /// Ctrl+Alt+wheel resizes the window and is hidden from the game; everything else passes through untouched.
 unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let held = |vk: u16| unsafe { GetAsyncKeyState(vk as i32) } < 0;
@@ -469,7 +498,7 @@ fn register_keys(app: &AppHandle) {
     let _ = app.global_shortcut().unregister_all();
     let mut taken = app.state::<Keys>().list();
     taken.retain(|b| !register(app, &b.key, b.action));
-    let taken: Vec<_> = taken.iter().map(|b| b.key.replace("Key", "").replace("Arrow", "")).collect();
+    let taken: Vec<_> = taken.iter().map(|b| b.key.replace("Key", "").replace("Arrow", "").replace("Comma", "<").replace("Period", ">")).collect();
     let title = if taken.is_empty() {
         TITLE.to_string()
     } else {
@@ -504,6 +533,7 @@ fn main() {
                 .title(TITLE)
                 .inner_size(960.0, 540.0)
                 .always_on_top(true)
+                .visible(false)
                 .menu(menu)
                 .on_menu_event(|w, event| {
                     if event.id() == SETTINGS {
@@ -531,6 +561,16 @@ fn main() {
                     });
                 })
                 .build()?;
+            if let Err(e) = restore_place(&window) {
+                eprintln!("window place not restored: {e}");
+            }
+            window.show()?;
+            let w = window.clone();
+            window.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { .. } = event {
+                    save_place(&w);
+                }
+            });
             track_frames(&window)?;
             save_passwords(&window)?;
             let main = window.clone();
@@ -546,8 +586,16 @@ fn main() {
             register_keys(app);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running overlay-player");
+        .build(tauri::generate_context!())
+        .expect("error while running overlay-player")
+        .run(|app, event| {
+            // Windows shutting down skips CloseRequested; after a normal close the window is already gone.
+            if let RunEvent::Exit = event
+                && let Some(w) = app.get_webview_window("main")
+            {
+                save_place(&w);
+            }
+        });
 }
 
 #[cfg(test)]
