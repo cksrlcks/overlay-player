@@ -21,3 +21,31 @@ for (const button of document.querySelectorAll('[data-settings]'))
 document.querySelector('.tiles').onclick = (event) => {
   if (event.target.closest('.tile:not(.add)')) window.__overlay.loading();
 };
+
+// Without a network there is simply nothing to offer.
+const update = await invoke('check_update').catch(() => null);
+if (update) {
+  const dialog = document.querySelector('dialog');
+  const [open, later, install] = ['#update', '#later', '#install'].map((id) => document.querySelector(id));
+  dialog.querySelector('h2').textContent = `새 버전 ${update.version}`;
+  dialog.querySelector('.notes').textContent = update.notes;
+  open.hidden = false;
+  open.onclick = () => dialog.showModal();
+  later.onclick = () => dialog.close();
+  // Asked once per run; after that the button in the header stays.
+  dialog.onclose = () => sessionStorage.setItem('later', '1');
+  install.onclick = async () => {
+    const error = dialog.querySelector('[role="alert"]');
+    error.textContent = '';
+    later.disabled = install.disabled = true;
+    install.textContent = '업데이트 중…';
+    try {
+      await invoke('install_update');
+    } catch (e) {
+      error.textContent = String(e);
+      later.disabled = install.disabled = false;
+      install.textContent = '다시 시도';
+    }
+  };
+  if (!sessionStorage.getItem('later')) dialog.showModal();
+}

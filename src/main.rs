@@ -3,6 +3,7 @@
 mod keys;
 mod sites;
 mod store;
+mod update;
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
@@ -19,7 +20,10 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_4, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Settings4,
 };
-use webview2_com::{ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler};
+use webview2_com::{
+    ContainsFullScreenElementChangedEventHandler, ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler,
+    FrameCreatedEventHandler,
+};
 use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
@@ -90,6 +94,24 @@ fn track_frames(w: &WebviewWindow) -> tauri::Result<()> {
         };
         if let Err(e) = hooked {
             eprintln!("iframe players will not get next/skip: {e}");
+        }
+    })
+}
+
+/// Tauri grows the window over the whole monitor when a page goes fullscreen; without its listener the page fills just this window.
+fn keep_fullscreen_inside(w: &WebviewWindow) -> tauri::Result<()> {
+    w.with_webview(|webview| {
+        let removed = unsafe {
+            webview.controller().CoreWebView2().and_then(|core| {
+                // Tauri keeps its token to itself, but tokens count up: every listener before this one is Tauri's.
+                let probe = ContainsFullScreenElementChangedEventHandler::create(Box::new(|_, _| Ok(())));
+                let mut own = 0;
+                core.add_ContainsFullScreenElementChanged(&probe, &mut own)?;
+                (0..=own).try_for_each(|token| core.remove_ContainsFullScreenElementChanged(token))
+            })
+        };
+        if let Err(e) = removed {
+            eprintln!("fullscreen will cover the monitor: {e}");
         }
     })
 }
@@ -286,6 +308,19 @@ fn reset_keys(app: AppHandle, state: State<Keys>) -> Result<Vec<ActionKeys>, Str
     register_keys(&app);
     refresh_home(&app);
     Ok(keys(app.clone(), state))
+}
+
+/// Off the main thread: both wait for the network.
+#[tauri::command(async)]
+fn check_update() -> Result<Option<update::Update>, String> {
+    update::check()
+}
+
+#[tauri::command(async)]
+fn install_update(app: AppHandle) -> Result<(), String> {
+    update::install()?;
+    app.request_restart();
+    Ok(())
 }
 
 /// Pinned = borderless, video only, mouse goes to the game underneath.
@@ -522,7 +557,9 @@ fn main() {
             pause_keys,
             add_key,
             remove_key,
-            reset_keys
+            reset_keys,
+            check_update,
+            install_update
         ])
         .setup(|app| {
             let sites = Sites::load(app.path().app_config_dir()?.join("sites.json"))?;
@@ -573,6 +610,7 @@ fn main() {
             });
             track_frames(&window)?;
             save_passwords(&window)?;
+            keep_fullscreen_inside(&window)?;
             let main = window.clone();
             window.on_window_event(move |event| {
                 if let WindowEvent::Resized(_) = event {

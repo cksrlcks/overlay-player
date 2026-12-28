@@ -46,6 +46,18 @@ test('loader goes away when the page is left and pin styles stay', () => {
   assert.deepEqual([...document.adoptedStyleSheets], pinned);
 });
 
+test('pin turns the YouTube fullscreen on and off, never the wrong way', () => {
+  const { overlay, document } = load([]);
+  let shown = true;
+  const button = { getClientRects: () => (shown ? [{}] : []), click: () => (document.fullscreenElement = {}) };
+  document.exitFullscreen = () => (document.fullscreenElement = null);
+  document.querySelector = (css) => (css.includes('.ytp-fullscreen-button') ? button : null);
+  const after = (on) => (overlay.pin(on), !!document.fullscreenElement);
+  assert.deepEqual([after(true), after(true), after(false), after(false)], [true, true, false, false]);
+  shown = false;
+  assert.equal(after(true), false);
+});
+
 test('custom text replaces the built-in pattern and prefers an exact match', async () => {
   const { overlay, clicked } = load(['다음 화', '다음편 예고', '다음편']);
   await overlay.next('다음 편');

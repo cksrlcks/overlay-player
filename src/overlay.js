@@ -60,7 +60,8 @@
     if (video) video.currentTime += seconds;
   };
 
-  // Netflix's player already fills the window; YouTube's has to be stretched over the page.
+  // Netflix's player already fills the window. YouTube's goes fullscreen, which main.rs keeps inside the window;
+  // these styles stretch it over the page until then, or when it cannot.
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     ::-webkit-scrollbar { display: none; }
@@ -68,6 +69,8 @@
     #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483647 !important; background: #000; }
     #movie_player video { inset: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; }
     #masthead-container { display: none !important; }
+    /* YouTube names these for view transitions, which traps the player's z-index below the title and the video list. */
+    :has(#movie_player) { view-transition-name: none !important; }
   `);
 
   // The old page stays up until the next site answers; dim it and spin so the click visibly registered.
@@ -84,9 +87,19 @@
     document.adoptedStyleSheets = on ? [...rest, style] : rest;
   };
 
+  const fullscreen = (on) => {
+    const button = document.querySelector('#movie_player .ytp-fullscreen-button');
+    // YouTube keeps the last player around, hidden, on its other pages.
+    if (!button?.getClientRects().length) return;
+    if (on && !document.fullscreenElement) button.click();
+    // Not the button: pressed on a page that was still loading, it would turn fullscreen on once more.
+    if (!on && document.fullscreenElement) document.exitFullscreen();
+  };
+
   window.__overlay = {
     pin(on) {
       apply(sheet, on);
+      fullscreen(on);
       window.dispatchEvent(new Event('resize'));
     },
     loading() {

@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="style.css">
 <header>
   <h1>무엇을 볼까요?</h1>
+  <button class="button primary" id="update" hidden>업데이트</button>
   <button class="button" data-settings="sites">설정</button>
 </header>
 <nav class="tiles">
@@ -15,5 +16,12 @@
   <ul class="keys" aria-label="주요 단축키"></ul>
   <button class="more" data-settings="keys">단축키 더 보기</button>
 </footer>
+<dialog aria-labelledby="update-title">
+  <h2 id="update-title"></h2>
+  <p class="notes"></p>
+  <p class="note">업데이트하면 앱이 다시 시작됩니다.</p>
+  <div role="alert"></div>
+  <div class="actions"><button class="button" id="later">나중에</button><button class="button primary" id="install" autofocus>업데이트</button></div>
+</dialog>
 <script type="module" src="home.js"></script>
 </html>
