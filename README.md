@@ -3,7 +3,7 @@
 게임이나 작업 화면 위에 넷플릭스 · 유튜브 · 쿠팡플레이를 겹쳐 보는 Windows용 플레이어입니다.
 창을 고정하면 테두리가 사라지고 클릭이 아래 화면으로 통과해서, 영상을 틀어 둔 채 하던 일을 계속할 수 있습니다.
 
-![예시 화면 위에 영상을 투명하게 겹쳐 고정한 모습](docs/overlay.png)
+![검은사막 화면 위에 영상을 투명하게 겹쳐 고정한 모습](docs/overlay.jpg)
 
 ## 주요 기능
 
@@ -70,5 +70,5 @@ cargo build --release
 
 ---
 
-스크린샷의 영상은 [Big Buck Bunny](https://peach.blender.org/) (© Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) 입니다.
-넷플릭스 · 유튜브 · 쿠팡플레이의 이름과 로고는 각 회사의 상표이며, 이 프로그램은 해당 회사와 관련이 없습니다.
+스크린샷의 영상은 [Big Buck Bunny](https://peach.blender.org/) (© Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)) 이고, 배경은 [검은사막 Steam 상점](https://store.steampowered.com/app/582660/)의 공식 스크린샷 (© Pearl Abyss Corp. All Rights Reserved.) 입니다.
+검은사막 · 넷플릭스 · 유튜브 · 쿠팡플레이의 이름과 로고, 이미지는 각 회사의 자산이며, 이 프로그램은 해당 회사와 관련이 없고 공식 승인을 받지 않았습니다.
