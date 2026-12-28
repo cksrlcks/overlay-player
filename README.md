@@ -18,11 +18,13 @@
 
 ## 설치
 
-1. [Releases](https://github.com/cksrlcks/overlay-player/releases/latest) 에서 `overlay-player.exe` 를 받습니다.
-2. 설치 과정 없이 바로 실행합니다.
+1. [Releases](https://github.com/cksrlcks/overlay-player/releases/latest) 에서 `overlay-player-setup.exe` 를 받아 실행합니다.
+2. 설치가 끝나면 시작 메뉴에서 **오버레이 플레이어** 를 실행합니다. 제거는 Windows 설정의 **설치된 앱** 에서 합니다.
 
-- Windows 10 · 11 (64비트)과 [WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/)이 필요합니다. Windows 11 에는 기본으로 들어 있습니다.
-- 실행할 때 관리자 권한을 묻습니다. 관리자 권한으로 실행된 게임 위에서도 단축키와 휠을 받기 위해서입니다.
+설치하지 않고 쓰려면 `overlay-player.exe` 만 받아 바로 실행해도 됩니다.
+
+- Windows 10 · 11 (64비트)과 [WebView2 런타임](https://developer.microsoft.com/microsoft-edge/webview2/)이 필요합니다. Windows 11 에는 기본으로 들어 있고, 없으면 설치 파일이 함께 설치합니다.
+- 설치하고 실행할 때 관리자 권한을 묻습니다. 관리자 권한으로 실행된 게임 위에서도 단축키와 휠을 받기 위해서입니다.
 - 코드 서명을 하지 않아 "Windows의 PC 보호" 창이 뜰 수 있습니다. **추가 정보 → 실행** 을 누르면 됩니다.
 - 전체화면(독점) 게임 위에는 보이지 않을 수 있습니다. 게임을 **테두리 없는 창 모드**로 바꿔 주세요.
 
@@ -75,7 +77,7 @@
 
 ## 개발
 
-[Rust](https://rustup.rs) 와 Visual Studio Build Tools(C++)가 필요합니다. 화면은 빌드 도구 없는 HTML · CSS · JS 라 Node.js 는 테스트할 때만 씁니다.
+[Rust](https://rustup.rs) 와 Visual Studio Build Tools(C++)가 필요합니다. 화면은 빌드 도구 없는 HTML · CSS · JS 라 Node.js 는 테스트와 배포용 빌드에만 씁니다.
 
 ```powershell
 # 실행 (관리자 권한 없이)
@@ -85,11 +87,11 @@ $env:__COMPAT_LAYER = "RunAsInvoker"; cargo run
 cargo test
 node --test src/overlay.test.mjs
 
-# 배포용 빌드 → target/release/overlay-player.exe
-cargo build --release
+# 배포용 빌드 → target/release/overlay-player.exe, target/release/bundle/nsis/*-setup.exe
+npx @tauri-apps/cli@2 build
 ```
 
-업데이트 알림은 최신 GitHub Release 의 태그(`v0.1.2` 형식)를 `Cargo.toml` 의 버전과 비교합니다. 배포할 때 `Cargo.toml` 과 `tauri.conf.json` 의 버전을 함께 올리고, 파일은 `overlay-player.exe` 라는 이름으로 올려야 합니다.
+업데이트 알림은 최신 GitHub Release 의 태그(`v0.1.2` 형식)를 `Cargo.toml` 의 버전과 비교합니다. 배포할 때 `Cargo.toml` 과 `tauri.conf.json` 의 버전을 함께 올리고, 설치 파일은 `overlay-player-setup.exe`, 실행 파일은 `overlay-player.exe` 라는 이름으로 둘 다 올립니다. 설치한 앱도 업데이트할 때는 `overlay-player.exe` 를 받습니다.
 
 `ui/` 파일은 실행 파일에 포함되므로, 고친 뒤에는 앱을 다시 실행해야 반영됩니다.
 
@@ -100,6 +102,7 @@ cargo build --release
 | `src/update.rs` | 새 버전 확인과 설치 |
 | `src/overlay.js` | 영상 사이트에 넣는 스크립트 |
 | `ui/` | 시작 화면과 설정 화면 |
+| `installer.nsh` | 설치 파일의 추가 설정 |
 
 ---
 
