@@ -7,9 +7,12 @@ for (const site of await invoke('sites')) {
   add.before(tile);
 }
 
-for (const { label, keys } of await invoke('keys')) {
-  const names = keys.filter((k) => k.active).flatMap(({ key }) => [element('kbd', '', keyName(key)), ' ']);
-  if (names.length) document.querySelector('.keys').append(element('li', '', ...names, label));
+// The rest are listed in the settings.
+const MAIN = ['play', 'back', 'forward', 'pin'];
+for (const { action, label, keys } of await invoke('keys')) {
+  // The last one is what the user added, or the default that every keyboard has.
+  const shown = MAIN.includes(action) && keys.findLast((k) => k.active);
+  if (shown) document.querySelector('.keys').append(element('li', '', element('kbd', '', keyName(shown.key)), ' ', label));
 }
 
 for (const button of document.querySelectorAll('[data-settings]'))

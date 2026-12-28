@@ -5,7 +5,7 @@ mod sites;
 mod store;
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -20,12 +20,13 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2_4, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Settings4,
 };
 use webview2_com::{ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler};
-use windows::Win32::Foundation::{LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetWindowRect, MSLLHOOKSTRUCT, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, SetWindowsHookExW,
-    WH_MOUSE_LL, WM_MOUSEWHEEL,
+    CallNextHookEx, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowRect, LWA_ALPHA, MSLLHOOKSTRUCT, SWP_NOACTIVATE,
+    SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, WH_MOUSE_LL,
+    WM_MOUSEWHEEL, WS_EX_LAYERED,
 };
 use windows::core::{BOOL, HSTRING, Interface};
 
@@ -39,8 +40,13 @@ const ICON: &str = r#"(document.querySelector('link[rel~="apple-touch-icon"]') ?
 
 const MIN_WIDTH: i32 = 200;
 const NUDGE: i32 = 10;
+/// Percent per key press, and the least that keeps the window findable.
+const FADE: i32 = 10;
+const MIN_OPACITY: i32 = 20;
 
 static PINNED: AtomicBool = AtomicBool::new(false);
+/// Percent; every start is fully opaque.
+static OPACITY: AtomicI32 = AtomicI32::new(100);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 thread_local! {
@@ -288,7 +294,35 @@ fn toggle_pin(w: &WebviewWindow) -> tauri::Result<()> {
     if on { w.hide_menu()? } else { w.show_menu()? }
     w.set_decorations(!on)?;
     w.set_ignore_cursor_events(on)?;
+    keep_opacity(w)?;
     w.eval(format!("__overlay.pin({on})"))
+}
+
+fn faded(percent: i32, step: i32) -> i32 {
+    (percent + step).clamp(MIN_OPACITY, 100)
+}
+
+fn fade(w: &WebviewWindow, step: i32) -> tauri::Result<()> {
+    let percent = faded(OPACITY.load(Ordering::Relaxed), step);
+    OPACITY.store(percent, Ordering::Relaxed);
+    set_opacity(w, percent)
+}
+
+fn set_opacity(w: &WebviewWindow, percent: i32) -> tauri::Result<()> {
+    let hwnd = w.hwnd()?;
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, GetWindowLongPtrW(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED.0 as isize);
+        SetLayeredWindowAttributes(hwnd, COLORREF(0), (percent * 255 / 100) as u8, LWA_ALPHA).map_err(std::io::Error::from)?
+    };
+    Ok(())
+}
+
+/// Tauri rewrites the window style on pinning and fullscreen, which drops the opacity.
+fn keep_opacity(w: &WebviewWindow) -> tauri::Result<()> {
+    match OPACITY.load(Ordering::Relaxed) {
+        100 => Ok(()),
+        percent => set_opacity(w, percent),
+    }
 }
 
 /// New (x, y, width, height) after one wheel step: 10% per step, aspect and center kept.
@@ -385,6 +419,8 @@ fn act(w: &WebviewWindow, action: Action) -> tauri::Result<()> {
         Action::Pin => toggle_pin(w),
         Action::Grow => resize(w, true),
         Action::Shrink => resize(w, false),
+        Action::Fade => fade(w, -FADE),
+        Action::Unfade => fade(w, FADE),
         Action::SnapLeft => snap(w, Edge::Left),
         Action::SnapRight => snap(w, Edge::Right),
         Action::SnapTop => snap(w, Edge::Top),
@@ -497,6 +533,12 @@ fn main() {
                 .build()?;
             track_frames(&window)?;
             save_passwords(&window)?;
+            let main = window.clone();
+            window.on_window_event(move |event| {
+                if let WindowEvent::Resized(_) = event {
+                    let _ = keep_opacity(&main);
+                }
+            });
 
             let app = app.handle();
             let _ = APP.set(app.clone());
@@ -510,7 +552,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, resized, snapped};
+    use super::{Edge, faded, resized, snapped};
 
     #[test]
     fn wheel_keeps_center_and_aspect() {
@@ -521,6 +563,13 @@ mod tests {
     #[test]
     fn shrink_stops_at_minimum_width() {
         assert_eq!(resized((0, 0, 200, 112), false), (0, 0, 200, 112));
+    }
+
+    #[test]
+    fn fading_stops_while_still_visible() {
+        assert_eq!(faded(100, -10), 90);
+        assert_eq!(faded(100, 10), 100);
+        assert_eq!(faded(20, -10), 20);
     }
 
     #[test]

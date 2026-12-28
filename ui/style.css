@@ -27,10 +27,12 @@ h2 { margin: 28px 4px 8px; font-size: 13px; font-weight: 400; color: var(--sub);
 .tile:hover .art, .tile:focus-visible .art { background: var(--hover); transform: scale(1.03); }
 .tile .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
 .tile.add .art { border: 2px dashed #4a4d59; background: none; color: var(--sub); font-size: 36px; }
-.keys { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 8px; font-size: 12px; color: var(--sub); }
-details { margin-top: auto; padding-top: 24px; }
-summary { width: fit-content; font-size: 13px; color: var(--sub); cursor: pointer; }
-summary:hover { color: var(--text); }
+footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: auto; padding-top: 24px; font-size: 12px; color: var(--sub); }
+/* Always one line: keys that do not fit wrap out of sight. */
+.keys { display: flex; flex-wrap: wrap; column-gap: 16px; height: 24px; overflow: hidden; line-height: 24px; }
+.keys li { white-space: nowrap; }
+.more { flex: none; min-height: 32px; margin-right: -8px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+.more:hover { background: var(--card); color: var(--text); }
 
 .settings { display: grid; grid-template: auto minmax(0, 1fr) / 200px minmax(0, 1fr); height: 100vh; padding: 0; }
 .settings h1 { grid-column: 1 / -1; padding: 14px 20px; border-bottom: 1px solid var(--line); font-size: 16px; }
@@ -82,4 +84,6 @@ input { width: 100%; min-height: 40px; padding: 8px 12px; border: 1px solid #5c5
   .chips { order: 1; flex-basis: 100%; }
   .chips:empty { display: none; }
 }
+/* Not even one key fits next to the button. */
+@media (max-width: 300px) { .keys { display: none; } }
 @media (prefers-reduced-motion: reduce) { .tile .art { transition: none; } }

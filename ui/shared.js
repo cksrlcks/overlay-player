@@ -7,11 +7,11 @@ export function element(tag, className, ...children) {
   return el;
 }
 
-const ARROWS = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' };
+const SYMBOLS = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Comma: '<', Period: '>', Equal: '=', Minus: '-', BracketLeft: '[', BracketRight: ']' };
 
 /** "Ctrl+Alt+KeyL" as people read it: "Ctrl+Alt+L". */
 export const keyName = (key) =>
-  key.replace(/Arrow\w+/, (arrow) => ARROWS[arrow]).replace(/\b(Key|Digit)(?=\w$)/, '').replace('Numpad', '숫자패드 ').replace('Super', 'Win');
+  key.replace(/Arrow\w+|Comma|Period|Equal|Minus|Bracket\w+/, (code) => SYMBOLS[code]).replace(/\b(Key|Digit)(?=\w$)/, '').replace('Numpad', '숫자패드 ').replace('Super', 'Win');
 
 /** Only the bundled logos are local paths. */
 export const isBuiltIn = (site) => site.icon.startsWith('/');

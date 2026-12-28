@@ -18,6 +18,8 @@ pub enum Action {
     Pin,
     Grow,
     Shrink,
+    Fade,
+    Unfade,
     SnapLeft,
     SnapRight,
     SnapTop,
@@ -29,15 +31,17 @@ pub enum Action {
 }
 
 /// Every function in display order, with the keys it starts with.
-pub const ACTIONS: [(Action, &str, &[&str]); 16] = [
-    (Action::Play, "재생 / 정지", &["F13"]),
-    (Action::Back, "10초 뒤로", &[]),
-    (Action::Forward, "10초 앞으로", &[]),
+pub const ACTIONS: [(Action, &str, &[&str]); 18] = [
+    (Action::Play, "재생 / 정지", &["F13", "Ctrl+Alt+KeyP"]),
+    (Action::Back, "10초 뒤로", &["Ctrl+Alt+Comma"]),
+    (Action::Forward, "10초 앞으로", &["Ctrl+Alt+Period"]),
     (Action::Skip, "오프닝 건너뛰기", &["F14", "Ctrl+Alt+KeyS"]),
     (Action::Next, "다음 화", &["F15", "Ctrl+Alt+KeyN"]),
     (Action::Pin, "화면 고정 + 클릭 통과", &["Ctrl+Alt+KeyL"]),
-    (Action::Grow, "창 크게", &[]),
-    (Action::Shrink, "창 작게", &[]),
+    (Action::Grow, "창 크게", &["Ctrl+Alt+Equal"]),
+    (Action::Shrink, "창 작게", &["Ctrl+Alt+Minus"]),
+    (Action::Fade, "투명하게", &["Ctrl+Alt+BracketLeft"]),
+    (Action::Unfade, "불투명하게", &["Ctrl+Alt+BracketRight"]),
     (Action::SnapLeft, "왼쪽 끝으로", &["Ctrl+Alt+Shift+ArrowLeft"]),
     (Action::SnapRight, "오른쪽 끝으로", &["Ctrl+Alt+Shift+ArrowRight"]),
     (Action::SnapTop, "위쪽 끝으로", &["Ctrl+Alt+Shift+ArrowUp"]),
