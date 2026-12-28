@@ -26,13 +26,16 @@
     return document.querySelector(css) ?? els.find((el) => label.test(el.getAttribute('aria-label') || el.textContent));
   };
 
+  // Players only render their controls after mouse movement.
+  const wake = (video) => {
+    for (const type of ['pointermove', 'mousemove'])
+      video?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 50, clientY: 50 }));
+  };
+
   const press = async (button, text) => {
     // Every iframe gets the command; only the ones that play video may act, not ads or comments.
     if (window !== window.top && !document.querySelector('video')) return;
-    // Players only render their controls after mouse movement.
-    const target = document.querySelector('video');
-    for (const type of ['pointermove', 'mousemove'])
-      target?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: 50, clientY: 50 }));
+    wake(document.querySelector('video'));
     for (let i = 0; i < 10; i++) {
       const el = find(button, text);
       if (el) return el.click();
@@ -41,9 +44,9 @@
   };
 
   // Pages also hold small preview videos; the player is the largest one.
-  const player = () => {
+  const player = (css = 'video') => {
     const area = (v) => v.clientWidth * v.clientHeight;
-    return [...document.querySelectorAll('video')].sort((a, b) => area(b) - area(a))[0];
+    return [...document.querySelectorAll(css)].sort((a, b) => area(b) - area(a))[0];
   };
 
   const play = () => {
@@ -60,8 +63,8 @@
     if (video) video.currentTime += seconds;
   };
 
-  // Netflix's player already fills the window. YouTube's goes fullscreen, which main.rs keeps inside the window;
-  // these styles stretch it over the page until then, or when it cannot.
+  // Pinning turns on the player's own fullscreen, which main.rs keeps inside the window.
+  // These styles stretch YouTube's player over the page until then, or when it cannot.
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     ::-webkit-scrollbar { display: none; }
@@ -87,19 +90,43 @@
     document.adoptedStyleSheets = on ? [...rest, style] : rest;
   };
 
-  const fullscreen = (on) => {
-    const button = document.querySelector('#movie_player .ytp-fullscreen-button');
-    // YouTube keeps the last player around, hidden, on its other pages.
-    if (!button?.getClientRects().length) return;
-    if (on && !document.fullscreenElement) button.click();
-    // Not the button: pressed on a page that was still loading, it would turn fullscreen on once more.
-    if (!on && document.fullscreenElement) document.exitFullscreen();
+  const FULLSCREEN = /full[\s-]?screen|전체\s*화면/i;
+
+  // The one nearest to the video, as a page can hold more players. Sites name it in the label, class or data attributes.
+  const fullscreenButton = (video) => {
+    const named = (el) => [el.textContent, ...el.getAttributeNames().map((name) => el.getAttribute(name))].some((s) => FULLSCREEN.test(s));
+    for (let box = video.parentElement; box; box = box.parentElement) {
+      const button = [...box.querySelectorAll('button, [role="button"]')].find((el) => el.getClientRects().length && named(el));
+      if (button) return button;
+    }
+  };
+
+  let pinned = false;
+
+  const enterFullscreen = async () => {
+    for (let i = 0; i < 10 && pinned && !document.fullscreenElement; i++) {
+      const video = player('video, iframe[allowfullscreen], iframe[allow*="fullscreen"]');
+      // A hidden player has no size; YouTube keeps one around on its other pages.
+      if (video?.clientWidth) {
+        // Browsers refuse the button inside an iframe without a real click, but this page may enlarge the iframe itself.
+        if (video.tagName === 'IFRAME') return video.requestFullscreen().catch(() => {});
+        wake(video);
+        const button = fullscreenButton(video);
+        if (button) return button.click();
+        // The browser's own controls are not in the page.
+        if (video.controls) return video.requestFullscreen().catch(() => {});
+      }
+      await new Promise((r) => setTimeout(r, 100));
+    }
   };
 
   window.__overlay = {
     pin(on) {
+      pinned = on;
       apply(sheet, on);
-      fullscreen(on);
+      if (on) enterFullscreen();
+      // Not the button: pressed on a page that was still loading, it would turn fullscreen on once more.
+      else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       window.dispatchEvent(new Event('resize'));
     },
     loading() {

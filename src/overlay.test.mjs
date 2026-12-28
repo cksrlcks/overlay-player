@@ -46,16 +46,35 @@ test('loader goes away when the page is left and pin styles stay', () => {
   assert.deepEqual([...document.adoptedStyleSheets], pinned);
 });
 
-test('pin turns the YouTube fullscreen on and off, never the wrong way', () => {
+test('pin presses the visible fullscreen button nearest to the largest video, and unpin leaves fullscreen', () => {
   const { overlay, document } = load([]);
-  let shown = true;
-  const button = { getClientRects: () => (shown ? [{}] : []), click: () => (document.fullscreenElement = {}) };
-  document.exitFullscreen = () => (document.fullscreenElement = null);
-  document.querySelector = (css) => (css.includes('.ytp-fullscreen-button') ? button : null);
-  const after = (on) => (overlay.pin(on), !!document.fullscreenElement);
-  assert.deepEqual([after(true), after(true), after(false), after(false)], [true, true, false, false]);
-  shown = false;
-  assert.equal(after(true), false);
+  const pressed = [];
+  const button = (name, attributes, shown = true) => ({
+    textContent: '',
+    getAttributeNames: () => Object.keys(attributes),
+    getAttribute: (key) => attributes[key],
+    getClientRects: () => (shown ? [{}] : []),
+    click: () => (pressed.push(name), (document.fullscreenElement = {})),
+  });
+  document.exitFullscreen = async () => (document.fullscreenElement = null);
+  const video = (size, buttons, page) => ({ clientWidth: size, clientHeight: size, dispatchEvent() {}, parentElement: { querySelectorAll: () => buttons, parentElement: { querySelectorAll: () => page } } });
+  const other = button('other player', { class: 'fullscreen' });
+  const small = video(10, [other], [other]);
+  const pin = (...videos) => {
+    document.querySelectorAll = () => videos;
+    overlay.pin(true);
+    overlay.pin(true);
+    overlay.pin(false);
+    assert.ok(!document.fullscreenElement);
+    return pressed.splice(0);
+  };
+  const buttons = [button('volume', { 'aria-label': '음소거' }), button('hidden', { class: 'fullscreen' }, false), button('player', { 'data-uia': 'control-fullscreen-enter' })];
+  assert.deepEqual(pin(small, video(100, buttons, [other])), ['player']);
+  assert.deepEqual(pin(video(100, [button('korean', { title: '전체 화면' })], [])), ['korean']);
+  assert.deepEqual(pin(video(100, [], [])), []);
+  assert.deepEqual(pin(video(0, buttons, [])), []);
+  const frame = { ...video(200, [], []), tagName: 'IFRAME', requestFullscreen: async () => (pressed.push('iframe'), (document.fullscreenElement = {})) };
+  assert.deepEqual(pin(video(100, buttons, []), frame), ['iframe']);
 });
 
 test('custom text replaces the built-in pattern and prefers an exact match', async () => {
