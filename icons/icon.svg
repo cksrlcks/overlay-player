@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2F92FF"/><stop offset="1" stop-color="#0A55DD"/></linearGradient>
+<linearGradient id="top" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#D6E9FF"/></linearGradient>
+<linearGradient id="bottom" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#A3D9FF"/><stop offset="1" stop-color="#58AEFF"/></linearGradient>
+<filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="3" stdDeviation="7" flood-color="#02307F" flood-opacity=".42"/></filter>
+</defs>
+<rect x="8" y="8" width="240" height="240" rx="54" fill="url(#bg)"/>
+<path d="M114.84,101.72C122.11,98.01 133.89,98.01 141.16,101.72L202.26,132.92C213.16,138.49 213.16,147.51 202.26,153.08L141.16,184.28C133.89,187.99 122.11,187.99 114.84,184.28L53.74,153.08C42.84,147.51 42.84,138.49 53.74,132.92z" fill="url(#bottom)" filter="url(#shadow)"/>
+<path d="M114.84,71.72C122.11,68.01 133.89,68.01 141.16,71.72L202.26,102.92C213.16,108.49 213.16,117.51 202.26,123.08L141.16,154.28C133.89,157.99 122.11,157.99 114.84,154.28L53.74,123.08C42.84,117.51 42.84,108.49 53.74,102.92z" fill="url(#top)" filter="url(#shadow)"/>
+</svg>
