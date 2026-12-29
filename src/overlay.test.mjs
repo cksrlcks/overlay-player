@@ -4,12 +4,13 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-function load(labels, { iframe = false, video = false, host = 'example.com' } = {}) {
+function load(labels, { iframe = false, video = false, host = 'example.com', path = '/' } = {}) {
   const clicked = [];
   const els = labels.map((t) => ({ textContent: t, getAttribute: () => null, click: () => clicked.push(t) }));
   const window = new EventTarget();
   window.top = iframe ? {} : window;
-  const document = { adoptedStyleSheets: [], querySelector: (css) => (video && css === 'video' ? new EventTarget() : null), querySelectorAll: () => els };
+  const document = Object.assign(new EventTarget(), { adoptedStyleSheets: [], querySelector: (css) => (video && css === 'video' ? new EventTarget() : null), querySelectorAll: () => els });
+  const location = { hostname: host, pathname: path };
   vm.runInNewContext(readFileSync(new URL('./overlay.js', import.meta.url), 'utf8'), {
     window,
     setTimeout: (f) => f(),
@@ -17,9 +18,9 @@ function load(labels, { iframe = false, video = false, host = 'example.com' } = 
     Event,
     MouseEvent: Event,
     document,
-    location: { hostname: host },
+    location,
   });
-  return { overlay: window.__overlay, clicked, window, document };
+  return { overlay: window.__overlay, clicked, window, document, location };
 }
 
 test('skip and next press only their own button', async () => {
@@ -126,4 +127,30 @@ test('a partly matching button is pressed only next to a video', async () => {
   await page.overlay.next('다음편');
   await player.overlay.next('다음편');
   assert.deepEqual([page.clicked, player.clicked], [[], ['다음편 ▶']]);
+});
+
+test('a Short moves on when it loops, and only then', () => {
+  const { overlay, document, location } = load([], { host: 'www.youtube.com', path: '/shorts/a' });
+  const pressed = [];
+  document.querySelector = (css) => (css === 'video' ? null : { click: () => pressed.push(css) });
+  const play = (duration, ...times) => {
+    for (const currentTime of times)
+      document.dispatchEvent(Object.defineProperty(new Event('timeupdate'), 'target', { value: { currentTime, duration } }));
+    return pressed.splice(0).length;
+  };
+  assert.equal(play(30, 29.8, 0.1), 0); // off until told
+  overlay.autoNext(true);
+  assert.equal(play(30, 15, 29.8, 0.1, 0.3), 1);
+  assert.equal(play(30, 15, 0.1), 0); // rewound by hand
+  play(30, 29.8);
+  location.pathname = '/shorts/b';
+  assert.equal(play(30, 0), 0); // swiped to another one at the last moment
+  play(30, 29.8);
+  assert.equal(play(20, 0), 0);
+  location.pathname = '/watch';
+  assert.equal(play(30, 29.8, 0.1), 0);
+  overlay.next();
+  location.pathname = '/shorts/b';
+  overlay.next();
+  assert.deepEqual(pressed.map((css) => css.includes('navigation-button-down')), [false, true]);
 });

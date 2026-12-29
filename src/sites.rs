@@ -8,9 +8,10 @@ use tauri::Url;
 use crate::store;
 
 /// Always in the list; their logos are bundled.
-const BUILT_IN: [(&str, &str, &str); 3] = [
+const BUILT_IN: [(&str, &str, &str); 4] = [
     ("https://www.netflix.com/browse", "넷플릭스", "/logos/netflix.svg"),
     ("https://www.youtube.com/", "유튜브", "/logos/youtube.svg"),
+    ("https://www.youtube.com/shorts", "쇼츠", "/logos/shorts.svg"),
     ("https://www.coupangplay.com/", "쿠팡플레이", "/logos/coupangplay.png"),
 ];
 
@@ -43,14 +44,20 @@ pub struct Sites {
 impl Sites {
     pub fn load(path: PathBuf) -> io::Result<Self> {
         let mut list: Vec<Site> = store::load(&path)?.unwrap_or_default();
-        for (url, name, icon) in BUILT_IN.into_iter().rev() {
-            match list.iter_mut().find(|s| s.url == url) {
-                Some(site) => site.icon = icon.into(),
+        // One that is new in this version goes right after the built-in before it.
+        let mut at = 0;
+        for (url, name, icon) in BUILT_IN {
+            match list.iter().position(|s| s.url == url) {
+                Some(found) => {
+                    list[found].icon = icon.into();
+                    at = found;
+                }
                 None => list.insert(
-                    0,
+                    at,
                     Site { name: name.into(), url: url.into(), next: String::new(), skip: String::new(), icon: icon.into() },
                 ),
             }
+            at += 1;
         }
         Ok(Self { path, list: Mutex::new(list) })
     }
@@ -123,6 +130,12 @@ fn cleaned(site: Site) -> Result<Site, String> {
     Ok(Site { name, url: url.into(), next: trim(site.next), skip: trim(site.skip), icon: String::new() })
 }
 
+/// YouTube's vertical player, which gets a window of its own shape.
+pub fn is_shorts(page: &Url) -> bool {
+    matches!(page.host_str(), Some("www.youtube.com" | "m.youtube.com" | "youtube.com"))
+        && page.path_segments().is_some_and(|mut path| path.next() == Some("shorts"))
+}
+
 /// The added site the page belongs to; subdomains count, so www. or m. redirects still match.
 pub fn site_for<'a>(list: &'a [Site], page: &Url) -> Option<&'a Site> {
     let page = page.host_str()?;
@@ -160,6 +173,26 @@ mod tests {
         let hit = |u: &str| site_for(&list, &Url::parse(u).unwrap()).is_some();
         assert!(hit("https://laftel.net/player/1") && hit("https://m.laftel.net/"));
         assert!(!hit("https://notlaftel.net/") && !hit("https://laftel.net.evil.com/"));
+    }
+
+    #[test]
+    fn only_youtube_shorts_are_shorts() {
+        let shorts = |u: &str| is_shorts(&Url::parse(u).unwrap());
+        assert!(shorts(BUILT_IN[2].0) && shorts("https://www.youtube.com/shorts/abc?feature=share"));
+        for other in ["http://tauri.localhost/", BUILT_IN[1].0, "https://www.youtube.com/shortsfoo", "https://www.youtube.com/watch?v=shorts", "https://evil.com/shorts/abc"] {
+            assert!(!shorts(other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_new_built_in_site_lands_after_the_one_before_it() {
+        let dir = std::env::temp_dir().join(format!("overlay-new-site-{}", std::process::id()));
+        let path = dir.join("sites.json");
+        let (netflix, youtube, shorts, coupang) = (BUILT_IN[0].0, BUILT_IN[1].0, BUILT_IN[2].0, BUILT_IN[3].0);
+        store::save(&path, &vec![site("c", coupang), site("y", youtube), site("a", "https://a.com/"), site("n", netflix)]).unwrap();
+        let urls: Vec<_> = Sites::load(path).unwrap().list().into_iter().map(|s| s.url).collect();
+        assert_eq!(urls, [coupang, youtube, shorts, "https://a.com/", netflix]);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

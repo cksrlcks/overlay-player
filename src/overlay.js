@@ -1,4 +1,4 @@
-// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,play,seek,next,skip}.
+// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,play,seek,next,skip,autoNext}.
 (() => {
   // Known buttons first; the label patterns cover sites (or redesigns) the selectors miss.
   const BUTTONS = {
@@ -11,6 +11,11 @@
       label: /(오프닝|인트로|줄거리|지난 이야기).*건너뛰기|^\s*건너뛰기\s*$|skip (intro|opening|recap)/i,
     },
   };
+
+  // Hidden in a narrow window, but it still works. YouTube also keeps the usual player's next button in this page.
+  const NEXT_SHORT = { css: '#navigation-button-down button', label: /(?!)/ };
+  // Asked every time: YouTube moves between its pages without loading them.
+  const onShorts = () => location.hostname.endsWith('youtube.com') && location.pathname.startsWith('/shorts/');
 
   const plain = (s) => (s ?? '').replace(/\s+/g, '').toLowerCase();
 
@@ -72,6 +77,10 @@
     #movie_player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483647 !important; background: #000; }
     #movie_player video { inset: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; }
     #masthead-container { display: none !important; }
+    #shorts-player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483647 !important; background: #000; }
+    #shorts-player video { inset: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; }
+    /* Its layout containment would hold the fixed player inside the list. */
+    #shorts-inner-container > * { contain: size !important; }
     /* YouTube names these for view transitions, which traps the player's z-index below the title and the video list. */
     :has(#movie_player) { view-transition-name: none !important; }
   `);
@@ -120,6 +129,19 @@
     }
   };
 
+  const next = (text) => (onShorts() ? press(NEXT_SHORT) : press(BUTTONS.next, text));
+
+  // Shorts loop without an 'ended' event; the end shows only as a jump from the last second to the start of the same one.
+  let autoNext = false;
+  let last = {};
+  document.addEventListener('timeupdate', ({ target: { currentTime, duration } }) => {
+    if (!onShorts()) return;
+    const now = { path: location.pathname, currentTime, duration };
+    const looped = last.path === now.path && last.duration === duration && last.currentTime > duration - 1 && currentTime < Math.min(1, duration / 2);
+    last = now;
+    if (looped && autoNext) next();
+  }, true);
+
   window.__overlay = {
     pin(on) {
       pinned = on;
@@ -136,7 +158,8 @@
     },
     play,
     seek,
-    next: (text) => press(BUTTONS.next, text),
+    next,
     skip: (text) => press(BUTTONS.skip, text),
+    autoNext: (on) => (autoNext = on),
   };
 })();

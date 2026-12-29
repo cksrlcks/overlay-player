@@ -83,6 +83,18 @@ form.onsubmit = async (event) => {
 // Also the cancel button.
 form.onreset = () => (location.hash = 'sites');
 
+const autoNext = document.querySelector('#auto-next');
+autoNext.onchange = async () => {
+  error.textContent = '';
+  try {
+    await invoke('set_auto_next', { on: autoNext.checked });
+  } catch (e) {
+    autoNext.checked = !autoNext.checked;
+    error.textContent = String(e);
+  }
+};
+autoNext.checked = await invoke('auto_next');
+
 await run('sites');
 
 function show() {

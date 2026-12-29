@@ -6,13 +6,14 @@ mod store;
 mod update;
 
 use std::cell::RefCell;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use keys::{ACTIONS, Action, Keys};
 use serde::Serialize;
-use sites::{Site, Sites, site_for};
+use sites::{Site, Sites, is_shorts, site_for};
 use tauri::menu::{Menu, MenuBuilder};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -29,20 +30,24 @@ use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAtt
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, LWA_ALPHA, MSLLHOOKSTRUCT,
-    SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPlacement,
-    SetWindowPos, SetWindowsHookExW, WH_MOUSE_LL, WINDOWPLACEMENT, WM_MOUSEWHEEL, WS_EX_LAYERED,
+    SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, SetWindowsHookExW, WH_MOUSE_LL,
+    WINDOWPLACEMENT, WM_MOUSEWHEEL, WS_EX_LAYERED,
 };
 use windows::core::{BOOL, HSTRING, Interface};
 
 const TITLE: &str = "오버레이 플레이어";
 /// Bundled start page.
 const HOME: &str = "http://tauri.localhost/";
+const AUTO_NEXT_FILE: &str = "auto-next.json";
 /// Menu entry and window label.
 const SETTINGS: &str = "settings";
 /// Address of the page's logo; the touch icon is the large one.
 const ICON: &str = r#"(document.querySelector('link[rel~="apple-touch-icon"]') ?? document.querySelector('link[rel~="icon"]'))?.href ?? ''"#;
 
 const MIN_WIDTH: i32 = 200;
+/// Shorts narrower than 360 do not fit YouTube's page.
+const MIN_SHORTS_HEIGHT: i32 = 640;
 const NUDGE: i32 = 10;
 /// Percent per key press, and the least that keeps the window findable.
 const FADE: i32 = 10;
@@ -51,6 +56,12 @@ const MIN_OPACITY: i32 = 20;
 static PINNED: AtomicBool = AtomicBool::new(false);
 /// Percent; every start is fully opaque.
 static OPACITY: AtomicI32 = AtomicI32::new(100);
+/// The window has its shape for Shorts, which is remembered apart from the usual one.
+static SHORTS: AtomicBool = AtomicBool::new(false);
+/// The usual window was maximized when Shorts took over.
+static MAXIMIZED: AtomicBool = AtomicBool::new(false);
+/// Moves on to the next one when a Short ends.
+static AUTO_NEXT: AtomicBool = AtomicBool::new(true);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
 thread_local! {
@@ -310,6 +321,27 @@ fn reset_keys(app: AppHandle, state: State<Keys>) -> Result<Vec<ActionKeys>, Str
     Ok(keys(app.clone(), state))
 }
 
+#[tauri::command]
+fn auto_next() -> bool {
+    AUTO_NEXT.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_auto_next(app: AppHandle, on: bool) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    store::save(&dir.join(AUTO_NEXT_FILE), &on)?;
+    AUTO_NEXT.store(on, Ordering::Relaxed);
+    match app.get_webview_window("main") {
+        Some(w) => send_auto_next(&w).map_err(|e| e.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// The sites cannot ask for the setting, so every page is told.
+fn send_auto_next(w: &WebviewWindow) -> tauri::Result<()> {
+    w.eval(format!("window.__overlay?.autoNext({})", auto_next()))
+}
+
 /// Off the main thread: both wait for the network.
 #[tauri::command(async)]
 fn check_update() -> Result<Option<update::Update>, String> {
@@ -429,26 +461,62 @@ fn placement(w: &WebviewWindow) -> tauri::Result<WINDOWPLACEMENT> {
     Ok(p)
 }
 
+fn place_file(w: &WebviewWindow) -> tauri::Result<PathBuf> {
+    let name = if SHORTS.load(Ordering::Relaxed) { "window-shorts.json" } else { "window.json" };
+    Ok(w.app_handle().path().app_config_dir()?.join(name))
+}
+
 fn save_place(w: &WebviewWindow) {
-    let saved = placement(w).and_then(|p| Ok((p.rcNormalPosition, w.app_handle().path().app_config_dir()?)));
-    let result = saved.map_err(|e| e.to_string()).and_then(|(r, dir)| {
-        store::save(&dir.join("window.json"), &(r.left, r.top, r.right, r.bottom))
-    });
+    let saved = placement(w).and_then(|p| Ok((p.rcNormalPosition, place_file(w)?)));
+    let result = saved
+        .map_err(|e| e.to_string())
+        .and_then(|(r, file)| store::save(&file, &(r.left, r.top, r.right, r.bottom)));
     if let Err(e) = result {
         eprintln!("window place not saved: {e}");
     }
 }
 
 /// Windows itself moves the rect back on screen when its monitor is gone.
-fn restore_place(w: &WebviewWindow) -> tauri::Result<()> {
-    if let Some((left, top, right, bottom)) = store::load(&w.app_handle().path().app_config_dir()?.join("window.json"))? {
-        let mut p = placement(w)?;
-        p.rcNormalPosition = RECT { left, top, right, bottom };
-        // Tauri shows the window afterwards, so that its own state stays right.
-        p.showCmd = SW_HIDE.0 as u32;
-        unsafe { SetWindowPlacement(w.hwnd()?, &p).map_err(std::io::Error::from)? };
-    }
+fn restore_place(w: &WebviewWindow, show: SHOW_WINDOW_CMD) -> tauri::Result<()> {
+    let mut p = placement(w)?;
+    let place = match (store::load(&place_file(w)?)?, w.current_monitor()?) {
+        (Some(saved), _) => saved,
+        (None, Some(monitor)) if SHORTS.load(Ordering::Relaxed) => {
+            let (r, area) = (p.rcNormalPosition, monitor.work_area());
+            let (ax, ay) = (area.position.x, area.position.y);
+            portrait((r.left, r.top, r.right, r.bottom), (ax, ay, ax + area.size.width as i32, ay + area.size.height as i32))
+        }
+        _ => return Ok(()),
+    };
+    let (left, top, right, bottom) = place;
+    p.rcNormalPosition = RECT { left, top, right, bottom };
+    p.showCmd = show.0 as u32;
+    unsafe { SetWindowPlacement(w.hwnd()?, &p).map_err(std::io::Error::from)? };
     Ok(())
+}
+
+/// First (left, top, right, bottom) for Shorts: 9:16, as tall as the window was wide, around the same center within the work area.
+fn portrait((l, t, r, b): (i32, i32, i32, i32), (wl, wt, wr, wb): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let h = (r - l).max(MIN_SHORTS_HEIGHT).min(wb - wt);
+    let w = h * 9 / 16;
+    let x = ((l + r - w) / 2).min(wr - w).max(wl);
+    let y = ((t + b - h) / 2).min(wb - h).max(wt);
+    (x, y, x + w, y + h)
+}
+
+/// Swaps between the usual window and the one for Shorts; each comes back as it was left.
+fn set_shorts(w: &WebviewWindow, on: bool) -> tauri::Result<()> {
+    if SHORTS.load(Ordering::Relaxed) == on {
+        return Ok(());
+    }
+    if on {
+        MAXIMIZED.store(w.is_maximized()?, Ordering::Relaxed);
+    }
+    save_place(w);
+    SHORTS.store(on, Ordering::Relaxed);
+    // Minimized while the page was still loading: change the shape without popping up.
+    restore_place(w, if w.is_minimized()? { SW_SHOWMINNOACTIVE } else { SW_SHOWNOACTIVATE })?;
+    if !on && MAXIMIZED.load(Ordering::Relaxed) { w.maximize() } else { Ok(()) }
 }
 
 /// Ctrl+Alt+wheel resizes the window and is hidden from the game; everything else passes through untouched.
@@ -558,6 +626,8 @@ fn main() {
             add_key,
             remove_key,
             reset_keys,
+            auto_next,
+            set_auto_next,
             check_update,
             install_update
         ])
@@ -566,6 +636,9 @@ fn main() {
             let menu = site_menu(app.handle(), &sites.list())?;
             app.manage(sites);
             app.manage(Keys::load(app.path().app_config_dir()?.join("keys.json"))?);
+            if let Some(on) = store::load(&app.path().app_config_dir()?.join(AUTO_NEXT_FILE))? {
+                AUTO_NEXT.store(on, Ordering::Relaxed);
+            }
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title(TITLE)
                 .inner_size(960.0, 540.0)
@@ -584,8 +657,13 @@ fn main() {
                 .initialization_script_for_all_frames(include_str!("overlay.js"))
                 .on_page_load(|w, payload| {
                     if payload.event() != PageLoadEvent::Finished {
+                        // By address, not by menu entry: the start page's links and redirects come through here too.
+                        if let Err(e) = set_shorts(&w, is_shorts(payload.url())) {
+                            eprintln!("window shape not changed: {e}");
+                        }
                         return;
                     }
+                    let _ = send_auto_next(&w);
                     if PINNED.load(Ordering::Relaxed) {
                         let _ = w.eval("__overlay.pin(true)");
                     }
@@ -598,7 +676,8 @@ fn main() {
                     });
                 })
                 .build()?;
-            if let Err(e) = restore_place(&window) {
+            // Tauri shows the window afterwards, so that its own state stays right.
+            if let Err(e) = restore_place(&window, SW_HIDE) {
                 eprintln!("window place not restored: {e}");
             }
             window.show()?;
@@ -638,7 +717,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, faded, resized, snapped};
+    use super::{Edge, faded, portrait, resized, snapped};
 
     #[test]
     fn wheel_keeps_center_and_aspect() {
@@ -649,6 +728,16 @@ mod tests {
     #[test]
     fn shrink_stops_at_minimum_width() {
         assert_eq!(resized((0, 0, 200, 112), false), (0, 0, 200, 112));
+    }
+
+    #[test]
+    fn shorts_window_is_upright_and_stays_on_its_monitor() {
+        let area = (1920, 0, 3840, 1032);
+        assert_eq!(portrait((2400, 200, 3360, 740), area), (2610, 0, 3150, 960));
+        // Wider than the monitor is tall, in a corner, and too small for the page.
+        assert_eq!(portrait((1920, 0, 3520, 900), area), (2430, 0, 3010, 1032));
+        assert_eq!(portrait((3440, 807, 3840, 1032), area), (3460, 392, 3820, 1032));
+        assert_eq!(portrait((3740, 0, 3940, 112), area), (3480, 0, 3840, 640));
     }
 
     #[test]
