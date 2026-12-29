@@ -29,7 +29,7 @@ use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_MENU};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GWL_EXSTYLE, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, LWA_ALPHA, MSLLHOOKSTRUCT,
+    CallNextHookEx, GWL_EXSTYLE, GetClientRect, GetWindowLongPtrW, GetWindowPlacement, GetWindowRect, LWA_ALPHA, MSLLHOOKSTRUCT,
     SHOW_WINDOW_CMD, SW_HIDE, SW_SHOWMINNOACTIVE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER,
     SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPlacement, SetWindowPos, SetWindowsHookExW, WH_MOUSE_LL,
     WINDOWPLACEMENT, WM_MOUSEWHEEL, WS_EX_LAYERED,
@@ -361,6 +361,10 @@ fn toggle_pin(w: &WebviewWindow) -> tauri::Result<()> {
     if on { w.hide_menu()? } else { w.show_menu()? }
     w.set_decorations(!on)?;
     w.set_ignore_cursor_events(on)?;
+    // The window may be showing Shorts' shape while YouTube has moved on to a normal video.
+    if on && SHORTS.load(Ordering::Relaxed) && is_shorts(&w.url()?) {
+        reshape(w, trimmed)?;
+    }
     keep_opacity(w)?;
     w.eval(format!("__overlay.pin({on})"))
 }
@@ -400,13 +404,26 @@ fn resized((l, t, r, b): (i32, i32, i32, i32), grow: bool) -> (i32, i32, i32, i3
     (l - (nw - w) / 2, t - (nh - h) / 2, nw, nh)
 }
 
+/// New (x, y, width, height) around the 9:16 video in the middle, without the bars beside or above it.
+fn trimmed((l, t, r, b): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+    let (w, h) = (r - l, b - t);
+    let (nw, nh) = if w * 16 > h * 9 { (h * 9 / 16, h) } else { (w, w * 16 / 9) };
+    (l + (w - nw) / 2, t + (h - nh) / 2, nw, nh)
+}
+
 fn resize(w: &WebviewWindow, grow: bool) -> tauri::Result<()> {
+    reshape(w, |rect| resized(rect, grow))
+}
+
+/// Shapes what the window shows; its frame, partly there but invisible even when pinned, is added back around it.
+fn reshape(w: &WebviewWindow, shape: impl Fn((i32, i32, i32, i32)) -> (i32, i32, i32, i32)) -> tauri::Result<()> {
     let hwnd = w.hwnd()?;
-    let mut rc = RECT::default();
+    let (mut rc, mut inner) = (RECT::default(), RECT::default());
     unsafe {
-        if GetWindowRect(hwnd, &mut rc).is_ok() {
-            let (x, y, w, h) = resized((rc.left, rc.top, rc.right, rc.bottom), grow);
-            let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+        if GetWindowRect(hwnd, &mut rc).is_ok() && GetClientRect(hwnd, &mut inner).is_ok() {
+            let (frame_w, frame_h) = (rc.right - rc.left - inner.right, rc.bottom - rc.top - inner.bottom);
+            let (x, y, w, h) = shape((rc.left, rc.top, rc.right - frame_w, rc.bottom - frame_h));
+            let _ = SetWindowPos(hwnd, None, x, y, w + frame_w, h + frame_h, SWP_NOZORDER | SWP_NOACTIVATE);
         }
     }
     Ok(())
@@ -717,7 +734,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, faded, portrait, resized, snapped};
+    use super::{Edge, faded, portrait, resized, snapped, trimmed};
 
     #[test]
     fn wheel_keeps_center_and_aspect() {
@@ -738,6 +755,13 @@ mod tests {
         assert_eq!(portrait((1920, 0, 3520, 900), area), (2430, 0, 3010, 1032));
         assert_eq!(portrait((3440, 807, 3840, 1032), area), (3460, 392, 3820, 1032));
         assert_eq!(portrait((3740, 0, 3940, 112), area), (3480, 0, 3840, 640));
+    }
+
+    #[test]
+    fn pinned_shorts_window_loses_its_bars() {
+        assert_eq!(trimmed((100, 100, 634, 805)), (169, 100, 396, 705));
+        assert_eq!(trimmed((0, 0, 360, 800)), (0, 80, 360, 640));
+        assert_eq!(trimmed((10, 20, 460, 820)), (10, 20, 450, 800));
     }
 
     #[test]

@@ -79,8 +79,8 @@
     #masthead-container { display: none !important; }
     #shorts-player { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; z-index: 2147483647 !important; background: #000; }
     #shorts-player video { inset: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: contain !important; }
-    /* Its layout containment would hold the fixed player inside the list. */
-    #shorts-inner-container > * { contain: size !important; }
+    /* Any of these on an element around the player holds it inside the list, and YouTube does not always use the same element. */
+    :has(#shorts-player) { contain: none !important; content-visibility: visible !important; container-type: normal !important; will-change: auto !important; transform: none !important; translate: none !important; scale: none !important; rotate: none !important; perspective: none !important; filter: none !important; backdrop-filter: none !important; }
     /* YouTube names these for view transitions, which traps the player's z-index below the title and the video list. */
     :has(#movie_player) { view-transition-name: none !important; }
   `);
