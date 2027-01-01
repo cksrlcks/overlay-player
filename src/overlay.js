@@ -55,6 +55,9 @@
   };
 
   const play = () => {
+    // Netflix keeps its own play state: paused behind its back, its player no longer resumes.
+    if (location.hostname.endsWith('netflix.com'))
+      return press({ css: '[data-uia="control-play-pause-play"], [data-uia="control-play-pause-pause"]', label: /(?!)/ });
     const video = player();
     if (video?.paused) video.play();
     else video?.pause();
@@ -69,7 +72,8 @@
   };
 
   // Pinning turns on the player's own fullscreen, which main.rs keeps inside the window.
-  // These styles stretch YouTube's player over the page until then, or when it cannot.
+  // These styles stretch YouTube's and Chzzk's players over the page until then, or when it cannot.
+  // Chzzk swaps its player for an ad player and back, and its fullscreen button is gone meanwhile, so their shared parent is stretched; a transform above it would trap `fixed`.
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(`
     ::-webkit-scrollbar { display: none; }
@@ -83,6 +87,9 @@
     :has(#shorts-player) { contain: none !important; content-visibility: visible !important; container-type: normal !important; will-change: auto !important; transform: none !important; translate: none !important; scale: none !important; rotate: none !important; perspective: none !important; filter: none !important; backdrop-filter: none !important; }
     /* YouTube names these for view transitions, which traps the player's z-index below the title and the video list. */
     :has(#movie_player) { view-transition-name: none !important; }
+    :has(> #live_player_layout, > #player_layout, > [id$="AdPlayerWrapper"]) { position: fixed !important; inset: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; z-index: 2147483647 !important; background: #000; }
+    :has(#live_player_layout, #player_layout, [id$="AdPlayerWrapper"]) { transform: none !important; }
+    #preAdVideoContainer { width: 100% !important; height: 100% !important; }
   `);
 
   // The old page stays up until the next site answers; dim it and spin so the click visibly registered.

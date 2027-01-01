@@ -121,6 +121,17 @@ test('seek moves the player, but on Netflix presses its own button', async () =>
   assert.deepEqual([video.currentTime, pressed], [20, ['[data-uia="control-forward10"]']]);
 });
 
+test('play on Netflix presses its own button and never touches the video', async () => {
+  const { overlay, document } = load([], { host: 'www.netflix.com' });
+  const video = { clientWidth: 1, clientHeight: 1, paused: true, play: () => assert.fail(), pause: () => assert.fail() };
+  const pressed = [];
+  document.querySelectorAll = () => [video];
+  document.querySelector = (css) => (css === 'video' ? null : { click: () => pressed.push(css) });
+  await overlay.play();
+  assert.equal(pressed.length, 1);
+  assert.match(pressed[0], /control-play-pause-play.*control-play-pause-pause/);
+});
+
 test('a partly matching button is pressed only next to a video', async () => {
   const page = load(['다음편 예고']);
   const player = load(['다음편 ▶'], { video: true });
