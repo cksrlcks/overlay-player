@@ -6,7 +6,8 @@ mod store;
 mod update;
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -19,11 +20,12 @@ use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2_4, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Settings4,
+    ICoreWebView2_4, ICoreWebView2_13, ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2Frame7, ICoreWebView2Profile7,
+    ICoreWebView2Settings4,
 };
 use webview2_com::{
     ContainsFullScreenElementChangedEventHandler, ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler,
-    FrameCreatedEventHandler,
+    FrameCreatedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
 };
 use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -44,6 +46,9 @@ const AUTO_NEXT_FILE: &str = "auto-next.json";
 const SETTINGS: &str = "settings";
 /// Address of the page's logo; the touch icon is the large one.
 const ICON: &str = r#"(document.querySelector('link[rel~="apple-touch-icon"]') ?? document.querySelector('link[rel~="icon"]'))?.href ?? ''"#;
+
+/// Naver's video plugin in the Edge store; Chzzk plays 1080p only through it.
+const NAVER_EXTENSION: &str = "jedbgfnhnpbfcbplibkacnmiafbojobk";
 
 const MIN_WIDTH: i32 = 200;
 /// Shorts narrower than 360 do not fit YouTube's page.
@@ -144,6 +149,45 @@ fn save_passwords(w: &WebviewWindow) -> tauri::Result<()> {
     })
 }
 
+/// Newest copy of the plugin in any Edge profile.
+fn naver_extension(edge: &Path) -> Option<PathBuf> {
+    fs::read_dir(edge)
+        .ok()?
+        .flatten()
+        .filter_map(|profile| fs::read_dir(profile.path().join("Extensions").join(NAVER_EXTENSION)).ok())
+        .flat_map(|versions| versions.flatten())
+        .filter(|version| version.path().join("manifest.json").is_file())
+        .max_by_key(|version| version.metadata().and_then(|m| m.modified()).ok())
+        .map(|version| version.path())
+}
+
+/// WebView2 does not see Edge's extensions, so the user's copy is loaded from there on every start.
+fn load_naver_extension(w: &WebviewWindow) -> tauri::Result<()> {
+    let Some(path) = naver_extension(&w.app_handle().path().local_data_dir()?.join("Microsoft/Edge/User Data")) else {
+        return Ok(());
+    };
+    w.with_webview(move |webview| {
+        let done = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|result, _| {
+            if let Err(e) = result {
+                eprintln!("Naver's video plugin did not load: {e}");
+            }
+            Ok(())
+        }));
+        let asked = unsafe {
+            webview
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_13>())
+                .and_then(|core| core.Profile())
+                .and_then(|profile| profile.cast::<ICoreWebView2Profile7>())
+                .and_then(|profile| profile.AddBrowserExtension(&HSTRING::from(path.as_path()), &done))
+        };
+        if let Err(e) = asked {
+            eprintln!("Naver's video plugin did not load: {e}");
+        }
+    })
+}
+
 /// Presses the player's button in the page and in every iframe, by the user's text if this site has one.
 fn press(w: &WebviewWindow, button: &str, text: fn(&Site) -> &String) -> tauri::Result<()> {
     let sites = w.state::<Sites>().list();
@@ -206,6 +250,8 @@ fn show_settings(app: &AppHandle, tab: &str) -> tauri::Result<()> {
         .title("설정 - 오버레이 플레이어")
         .inner_size(840.0, 680.0)
         .center()
+        // Windows that share a WebView2 profile must agree on this.
+        .browser_extensions_enabled(true)
         .parent(&main)?
         .build()?
         .on_window_event(move |event| {
@@ -661,6 +707,7 @@ fn main() {
                 .inner_size(960.0, 540.0)
                 .always_on_top(true)
                 .visible(false)
+                .browser_extensions_enabled(true)
                 .menu(menu)
                 .on_menu_event(|w, event| {
                     if event.id() == SETTINGS {
@@ -706,6 +753,7 @@ fn main() {
             });
             track_frames(&window)?;
             save_passwords(&window)?;
+            load_naver_extension(&window)?;
             keep_fullscreen_inside(&window)?;
             let main = window.clone();
             window.on_window_event(move |event| {
@@ -734,7 +782,22 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{Edge, faded, portrait, resized, snapped, trimmed};
+    use std::fs;
+
+    use super::{Edge, NAVER_EXTENSION, faded, naver_extension, portrait, resized, snapped, trimmed};
+
+    #[test]
+    fn naver_plugin_is_found_in_any_profile_but_only_when_complete() {
+        let edge = std::env::temp_dir().join(format!("overlay-edge-{}", std::process::id()));
+        let version = |profile: &str| edge.join(profile).join("Extensions").join(NAVER_EXTENSION).join("1.0_0");
+        assert_eq!(naver_extension(&edge), None);
+        fs::create_dir_all(version("Default")).unwrap();
+        assert_eq!(naver_extension(&edge), None);
+        fs::create_dir_all(version("Profile 1")).unwrap();
+        fs::write(version("Profile 1").join("manifest.json"), "{}").unwrap();
+        assert_eq!(naver_extension(&edge), Some(version("Profile 1")));
+        fs::remove_dir_all(edge).unwrap();
+    }
 
     #[test]
     fn wheel_keeps_center_and_aspect() {
