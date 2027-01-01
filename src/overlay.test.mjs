@@ -37,6 +37,17 @@ test('nothing is pressed when there is no matching button', async () => {
   assert.deepEqual(clicked, []);
 });
 
+test("an ad's skip button is left to the mouse, and only once it is shown", async () => {
+  const { overlay, document, clicked } = load(['건너뛰기']);
+  let width = 0;
+  document.querySelector = (css) => (css.includes('.ytp-skip-ad-button') && css.includes('.btn_skip') ? { getBoundingClientRect: () => ({ x: 100, y: 50, width, height: 20 }) } : null);
+  assert.equal(overlay.ad(), null);
+  width = 40;
+  assert.deepEqual([...overlay.ad()], [120, 60]);
+  await overlay.skip();
+  assert.deepEqual(clicked, []);
+});
+
 test('loader goes away when the page is left and pin styles stay', () => {
   const { overlay, window, document } = load([]);
   overlay.pin(true);

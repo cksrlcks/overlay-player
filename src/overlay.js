@@ -1,4 +1,4 @@
-// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,play,seek,next,skip,autoNext}.
+// Injected into every page and iframe. Rust calls window.__overlay.{pin,loading,play,seek,next,ad,skip,autoNext}.
 (() => {
   // Known buttons first; the label patterns cover sites (or redesigns) the selectors miss.
   const BUTTONS = {
@@ -46,6 +46,13 @@
       if (el) return el.click();
       await new Promise((r) => setTimeout(r, 100));
     }
+  };
+
+  // Center of the ad's skip button. YouTube ignores clicks made by a script, so main.rs presses it with the mouse.
+  // It is in the page from the start, but hidden until the ad may be skipped.
+  const ad = () => {
+    const box = document.querySelector('.ytp-skip-ad-button, .btn_skip[data-role="skipBtn"]')?.getBoundingClientRect();
+    return box?.width ? [box.x + box.width / 2, box.y + box.height / 2] : null;
   };
 
   // Pages also hold small preview videos; the player is the largest one.
@@ -166,7 +173,8 @@
     play,
     seek,
     next,
-    skip: (text) => press(BUTTONS.skip, text),
+    ad,
+    skip: (text) => (ad() ? undefined : press(BUTTONS.skip, text)),
     autoNext: (on) => (autoNext = on),
   };
 })();

@@ -24,8 +24,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Settings4,
 };
 use webview2_com::{
-    ContainsFullScreenElementChangedEventHandler, ExecuteScriptCompletedHandler, FrameChildFrameCreatedEventHandler,
-    FrameCreatedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, ContainsFullScreenElementChangedEventHandler, ExecuteScriptCompletedHandler,
+    FrameChildFrameCreatedEventHandler, FrameCreatedEventHandler, ProfileAddBrowserExtensionCompletedHandler,
 };
 use windows::Win32::Foundation::{COLORREF, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
@@ -193,6 +193,26 @@ fn press(w: &WebviewWindow, button: &str, text: fn(&Site) -> &String) -> tauri::
     let sites = w.state::<Sites>().list();
     let text = site_for(&sites, &w.url()?).map(text).cloned().unwrap_or_default();
     run(w, format!("window.__overlay?.{button}({})", serde_json::to_string(&text)?))
+}
+
+/// Presses the skip button of an ad, if one is shown, with the mouse of the page; YouTube ignores clicks made by a script.
+fn skip_ad(w: &WebviewWindow) -> tauri::Result<()> {
+    w.with_webview(|webview| {
+        let Ok(core) = (unsafe { webview.controller().CoreWebView2() }) else { return };
+        let page = core.clone();
+        let found = ExecuteScriptCompletedHandler::create(Box::new(move |_, at| {
+            let Ok((x, y)) = serde_json::from_str::<(f64, f64)>(&at) else { return Ok(()) };
+            for kind in ["mousePressed", "mouseReleased"] {
+                let event = serde_json::json!({ "type": kind, "x": x, "y": y, "button": "left", "clickCount": 1 });
+                let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+                unsafe { page.CallDevToolsProtocolMethod(&HSTRING::from("Input.dispatchMouseEvent"), &HSTRING::from(event.to_string()), &done)? };
+            }
+            Ok(())
+        }));
+        if let Err(e) = unsafe { core.ExecuteScript(&HSTRING::from("window.__overlay?.ad()"), &found) } {
+            eprintln!("the ad was not skipped: {e}");
+        }
+    })
 }
 
 /// Runs the script in the page and in every iframe.
@@ -609,7 +629,10 @@ fn act(w: &WebviewWindow, action: Action) -> tauri::Result<()> {
         Action::Play => run(w, "window.__overlay?.play()".into()),
         Action::Back => run(w, "window.__overlay?.seek(-10)".into()),
         Action::Forward => run(w, "window.__overlay?.seek(10)".into()),
-        Action::Skip => press(w, "skip", |s| &s.skip),
+        Action::Skip => {
+            skip_ad(w)?;
+            press(w, "skip", |s| &s.skip)
+        }
         Action::Next => press(w, "next", |s| &s.next),
         Action::Pin => toggle_pin(w),
         Action::Grow => resize(w, true),

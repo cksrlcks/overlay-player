@@ -35,7 +35,7 @@ pub const ACTIONS: [(Action, &str, &[&str]); 18] = [
     (Action::Play, "재생 / 정지", &["F13", "Ctrl+Alt+KeyP"]),
     (Action::Back, "10초 뒤로", &["Ctrl+Alt+Comma"]),
     (Action::Forward, "10초 앞으로", &["Ctrl+Alt+Period"]),
-    (Action::Skip, "오프닝 건너뛰기", &["F14", "Ctrl+Alt+KeyS"]),
+    (Action::Skip, "오프닝 · 광고 건너뛰기", &["F14", "Ctrl+Alt+KeyS"]),
     (Action::Next, "다음 화", &["F15", "Ctrl+Alt+KeyN"]),
     (Action::Pin, "화면 고정 + 클릭 통과", &["Ctrl+Alt+KeyL"]),
     (Action::Grow, "창 크게", &["Ctrl+Alt+Equal"]),
