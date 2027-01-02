@@ -8,11 +8,12 @@ use tauri::Url;
 use crate::store;
 
 /// Always in the list; their logos are bundled.
-const BUILT_IN: [(&str, &str, &str); 4] = [
+const BUILT_IN: [(&str, &str, &str); 5] = [
     ("https://www.netflix.com/browse", "넷플릭스", "/logos/netflix.svg"),
     ("https://www.youtube.com/", "유튜브", "/logos/youtube.svg"),
     ("https://www.youtube.com/shorts", "쇼츠", "/logos/shorts.svg"),
     ("https://www.coupangplay.com/", "쿠팡플레이", "/logos/coupangplay.png"),
+    ("https://www.disneyplus.com/", "디즈니+", "/logos/disneyplus.svg"),
 ];
 
 /// A site on the start page, in the user's order. Empty `next` / `skip` means the built-in button patterns are used.
@@ -188,10 +189,10 @@ mod tests {
     fn a_new_built_in_site_lands_after_the_one_before_it() {
         let dir = std::env::temp_dir().join(format!("overlay-new-site-{}", std::process::id()));
         let path = dir.join("sites.json");
-        let (netflix, youtube, shorts, coupang) = (BUILT_IN[0].0, BUILT_IN[1].0, BUILT_IN[2].0, BUILT_IN[3].0);
+        let [netflix, youtube, shorts, coupang, disney] = BUILT_IN.map(|(url, ..)| url);
         store::save(&path, &vec![site("c", coupang), site("y", youtube), site("a", "https://a.com/"), site("n", netflix)]).unwrap();
         let urls: Vec<_> = Sites::load(path).unwrap().list().into_iter().map(|s| s.url).collect();
-        assert_eq!(urls, [coupang, youtube, shorts, "https://a.com/", netflix]);
+        assert_eq!(urls, [coupang, disney, youtube, shorts, "https://a.com/", netflix]);
         fs::remove_dir_all(dir).unwrap();
     }
 

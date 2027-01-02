@@ -176,3 +176,32 @@ test('a Short moves on when it loops, and only then', () => {
   overlay.next();
   assert.deepEqual(pressed.map((css) => css.includes('navigation-button-down')), [false, true]);
 });
+
+test("Disney+ is moved and paused through its own player, not the video's clock", () => {
+  const { overlay, document } = load([], { host: 'www.disneyplus.com' });
+  const calls = [];
+  const video = { clientWidth: 1, clientHeight: 1, currentTime: 3, paused: false };
+  const mediaPlayer = { seek: (ms) => calls.push(ms), play: () => calls.push('play'), pause: () => calls.push('pause') };
+  let position = 600_000;
+  document.querySelectorAll = () => [video];
+  document.querySelector = (css) => (css === 'disney-web-player' ? { mediaPlayer, getPlayheadPositionMs: () => position } : null);
+  overlay.seek(10);
+  position = 4_000;
+  overlay.seek(-10);
+  overlay.play();
+  video.paused = true;
+  overlay.play();
+  assert.deepEqual(calls, [610_000, 0, 'pause', 'play']);
+  assert.equal(video.currentTime, 3);
+});
+
+test('buttons inside shadow roots are found', async () => {
+  const { overlay, document } = load([]);
+  const pressed = [];
+  const button = { textContent: '다음 화', getAttribute: () => null, click: () => pressed.push('next') };
+  const inner = { querySelectorAll: (css) => (css === '*' ? [] : [button]) };
+  const outer = { querySelectorAll: (css) => (css === '*' ? [{ shadowRoot: inner }] : []) };
+  document.querySelectorAll = (css) => (css === '*' ? [{ shadowRoot: outer }] : []);
+  await overlay.next();
+  assert.deepEqual(pressed, ['next']);
+});

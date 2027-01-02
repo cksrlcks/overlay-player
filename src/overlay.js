@@ -3,11 +3,11 @@
   // Known buttons first; the label patterns cover sites (or redesigns) the selectors miss.
   const BUTTONS = {
     next: {
-      css: '[data-uia="next-episode-seamless-button"], [data-uia="control-next"], [data-cy="playback-control-next-episode"], .ytp-next-button',
+      css: '[data-uia="next-episode-seamless-button"], [data-uia="control-next"], [data-cy="playback-control-next-episode"], [data-testid="up-next-play-button"], .ytp-next-button',
       label: /다음\s*(화|회|에피소드)|next episode/i,
     },
     skip: {
-      css: '[data-uia="player-skip-intro"], [data-uia="player-skip-recap"]',
+      css: '[data-uia="player-skip-intro"], [data-uia="player-skip-recap"], .skip__button',
       label: /(오프닝|인트로|줄거리|지난 이야기).*건너뛰기|^\s*건너뛰기\s*$|skip (intro|opening|recap)/i,
     },
   };
@@ -19,16 +19,19 @@
 
   const plain = (s) => (s ?? '').replace(/\s+/g, '').toLowerCase();
 
+  // Disney+ keeps its buttons inside shadow roots, which querySelectorAll does not enter.
+  const all = (root, css) => [...root.querySelectorAll(css), ...[...root.querySelectorAll('*')].flatMap((el) => (el.shadowRoot ? all(el.shadowRoot, css) : []))];
+
   // `text` is what the user typed for this site; it replaces the built-in rules.
   const find = ({ css, label }, text) => {
-    const els = [...document.querySelectorAll('button, [role="button"], a')];
+    const els = all(document, 'button, [role="button"], a');
     if (text) {
       const want = plain(text);
       const named = (test) => els.find((el) => [el.getAttribute('aria-label'), el.textContent].some((s) => test(plain(s))));
       // Around an iframe player the page may only say something similar ("next episode preview"), so there it must match exactly.
       return named((s) => s === want) ?? (document.querySelector('video') ? named((s) => s.includes(want)) : undefined);
     }
-    return document.querySelector(css) ?? els.find((el) => label.test(el.getAttribute('aria-label') || el.textContent));
+    return document.querySelector(css) ?? els.find((el) => el.matches?.(css)) ?? els.find((el) => label.test(el.getAttribute('aria-label') || el.textContent));
   };
 
   // Players only render their controls after mouse movement.
@@ -61,19 +64,28 @@
     return [...document.querySelectorAll(css)].sort((a, b) => area(b) - area(a))[0];
   };
 
+  // Disney+'s <video> restarts its clock at 0 on every load, so only its player knows the real position.
+  const disney = () => {
+    const el = document.querySelector('disney-web-player');
+    return el?.mediaPlayer && el;
+  };
+
   const play = () => {
     // Netflix keeps its own play state: paused behind its back, its player no longer resumes.
     if (location.hostname.endsWith('netflix.com'))
       return press({ css: '[data-uia="control-play-pause-play"], [data-uia="control-play-pause-pause"]', label: /(?!)/ });
     const video = player();
-    if (video?.paused) video.play();
-    else video?.pause();
+    const target = disney()?.mediaPlayer ?? video;
+    if (video?.paused) target.play();
+    else target?.pause();
   };
 
   const seek = (seconds) => {
     // Netflix stops with an error when the position is set directly; its own buttons move 10 seconds.
     if (location.hostname.endsWith('netflix.com'))
       return press({ css: `[data-uia="control-${seconds < 0 ? 'back' : 'forward'}10"]`, label: /(?!)/ });
+    const el = disney();
+    if (el) return el.mediaPlayer.seek(Math.max(0, el.getPlayheadPositionMs() + seconds * 1000));
     const video = player();
     if (video) video.currentTime += seconds;
   };
@@ -119,7 +131,7 @@
   const fullscreenButton = (video) => {
     const named = (el) => [el.textContent, ...el.getAttributeNames().map((name) => el.getAttribute(name))].some((s) => FULLSCREEN.test(s));
     for (let box = video.parentElement; box; box = box.parentElement) {
-      const button = [...box.querySelectorAll('button, [role="button"]')].find((el) => el.getClientRects().length && named(el));
+      const button = all(box, 'button, [role="button"]').find((el) => el.getClientRects().length && named(el));
       if (button) return button;
     }
   };
